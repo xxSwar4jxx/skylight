@@ -1,0 +1,107 @@
+# Skylight on Android
+
+[← Back to the README](../README.md) · [Windows](windows.md) · [macOS](macos.md) · [Linux](linux.md) · [User guide](guide.md)
+
+- [What it needs](#what-it-needs)
+- [Install](#install)
+- [Use](#use)
+- [Permissions](#permissions)
+- [What works](#what-works)
+- [What does not yet](#what-does-not-yet)
+- [Where things are](#where-things-are)
+- [Build it yourself](#build-it-yourself)
+
+This is a first Android port. The island sits at the top of a phone or tablet, over other apps, and uses the same themes as the desktop app.
+
+## What it needs
+
+Android 8 or later, on a phone or a tablet. A debug APK is enough to try it. The programs are not signed for the Play Store.
+
+## Install
+
+1. Build the APK, or take `app-debug.apk` from a build of this branch.
+2. Copy it to the phone and open it. Android may ask you to allow installs from that source.
+3. Open Skylight, allow it to sit over other apps, and start the island.
+
+To remove it, stop the island and uninstall Skylight like any other app. Tasks and the chosen theme stay in the app's own folder until then.
+
+## Use
+
+| Do this | To |
+|---|---|
+| Tap the island | Open it. Tap outside, or swipe down, to close |
+| Swipe sideways while it is open | Switch card |
+| Press and hold | Quick settings |
+| Tap the gear beside the open island | The same quick settings |
+| Turn the screen off | The island rests, and does not draw |
+
+The island stays clear of the camera cutout. In landscape it still sits at the top, and a card is never wider than the screen. A tablet uses a wider card.
+
+## Permissions
+
+The island asks only when it needs to:
+
+| Permission | When | If you say no |
+|---|---|---|
+| Display over other apps | Before the island can start | The island cannot show |
+| A quiet notice that Skylight is on | When the island starts, on Android 13 and later | The island still runs; Android may hide the notice |
+| Notification access | When you use music or notifications | Those two cards stay empty. Focus, to-do, battery and themes still work |
+| Nearby devices / Bluetooth | When you turn Bluetooth alerts on | Battery alerts still work |
+
+Nothing is asked at install beyond what Android itself requires to put the APK on the phone.
+
+## What works
+
+- The island over other apps, under the camera
+- Tap, swipe and press-and-hold
+- Portrait, landscape, phone and tablet
+- The sixteen desktop themes, including Ribbon, Angel, Christmas and the three picture kits
+- Music controls for the player Android names as now playing
+- Notifications, once access is allowed
+- Battery and charger alerts
+- Bluetooth connect and disconnect, once allowed
+- Focus timer and to-do
+- Rest while the screen is off
+
+The drawing is the island itself, not Android's usual buttons: the same pill height, card width, corner radius, Inter type and card spacing as on a computer.
+
+## What does not yet
+
+These stay on the desktop for now:
+
+- AI tools, usage and replies
+- Calls and voice chat
+- Volume for each app
+- Synced lyrics
+- The `sky` command, builds and tests
+- Desktop plugins
+- The settings window, sliders and your own background picture
+- Live glass blur of the apps behind the island. Glass themes use the same tint, without a live blur
+- Pairing with a PC, as in #33
+- A pet. The desktop app has no pet card either
+
+macOS already leaves notifications out. Android can show them, but only after notification access.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| The app | The APK you installed |
+| To-do | The app's own folder, `todo.txt` |
+| Theme | The app's own settings |
+
+## Build it yourself
+
+You need [Rust](https://rustup.rs), the Android SDK with platform 34, build-tools 34, and an NDK, plus JDK 17 and Gradle 8.
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+export ANDROID_HOME="$HOME/android-sdk"
+./scripts/android-natives.sh
+cd android
+gradle assembleDebug
+```
+
+The APK is `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+`cargo test --workspace --locked` still builds and tests the desktop crates, and the shared Android logic in `crates/skylight-core`.

@@ -1,0 +1,46 @@
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+}
+
+android {
+    namespace "app.skylight"
+    compileSdk 34
+    defaultConfig {
+        applicationId "app.skylight"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "0.8.5"
+        ndk {
+            abiFilters "arm64-v8a", "armeabi-v7a", "x86_64", "x86"
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+        debug {
+            debuggable true
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ["src/main/jniLibs"]
+        }
+    }
+}
+
+tasks.register("cargoNdk", Exec) {
+    workingDir rootProject.projectDir.parentFile
+    commandLine "bash", "scripts/android-natives.sh"
+}
+
+tasks.named("preBuild").configure { dependsOn("cargoNdk") }

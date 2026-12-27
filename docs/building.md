@@ -23,6 +23,8 @@ cargo build --release --workspace
 cargo test --workspace --locked
 ```
 
+An Android APK is separate: [the Android guide](android.md#build-it-yourself).
+
 The programs are then in `target/release`: `skylight`, `skylight-hook` and `sky`. Quit an installed
 island before you start your own, as only one runs at a time.
 
@@ -45,6 +47,8 @@ What differs between the systems has its own folder, with the same file names in
 | `packaging/windows`, `packaging/linux`, `packaging/macos` | Installing, removing and packing |
 | `crates/skylight-compose` | Linux only: does the part of the Windows compositor that the island uses |
 | `crates/skylight-mac` | macOS only: offers the Windows calls that the island uses, on Core Animation and AppKit |
+| `crates/skylight-core` | Island state, themes, layout and cards shared with Android |
+| `android` | The Android app: overlay, permissions and drawing |
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) says more about the crates, and what matters in a change.
 

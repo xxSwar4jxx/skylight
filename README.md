@@ -4,11 +4,11 @@
 
 # Skylight
 
-**A lightweight, native island for the top of your Windows 11, macOS or Linux desktop.**
+**A lightweight, native island for the top of your Windows 11, macOS or Linux desktop, and a first port for Android phones and tablets.**
 
 [![Latest release](https://img.shields.io/github/v/release/COPPSARY/skylight?label=release)](https://github.com/COPPSARY/skylight/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Systems](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-informational)
+![Systems](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-informational)
 
 [Download](#download) · [Install](#install) · [Documentation](#documentation) · [Privacy](#privacy) · [Build](#build) · [Contributing](#contributing) · [Sponsor](https://github.com/sponsors/COPPSARY)
 
@@ -113,6 +113,7 @@ The [user guide](docs/guide.md) has the rest.
 | [Windows](docs/windows.md) | Install, update, remove, files, problems |
 | [macOS](docs/macos.md) | The same, and permissions, notch and differences |
 | [Linux](docs/linux.md) | The same, and what it needs, its GNOME extension and differences |
+| [Android](docs/android.md) | Phones and tablets: install, permissions, what works |
 
 | Using it | |
 |---|---|
@@ -155,6 +156,8 @@ notifications that Windows keeps points to. Nothing is sent anywhere.
 **Lyrics.** Synced lyrics send the song title, artist and length to an online lyrics
 service. Turn them off in settings. Titles from a web
 browser are not sent unless you made the browser your favourite player.
+
+**On a phone.** The Android island reads the song Android names as now playing, the battery, and, if you allow them, notifications and the names of Bluetooth devices that come or go. Tasks stay in a file on the phone. Nothing is sent anywhere. Lyrics, AI tools and voice chat are not on the phone yet. [The Android guide](docs/android.md) says more.
 
 ## Build
 
