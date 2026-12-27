@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 #[cfg_attr(windows, path = "../windows/sources/power.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/power.rs")]
 #[cfg_attr(target_os = "linux", path = "../linux/sources/power.rs")]
+#[cfg_attr(target_os = "android", path = "../android/sources/power.rs")]
 mod os;
 #[cfg(windows)]
 pub use os::dark;

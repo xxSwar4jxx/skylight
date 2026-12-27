@@ -6,12 +6,15 @@ use std::time::{Duration, Instant};
 #[cfg_attr(windows, path = "../windows/sources/media.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/media.rs")]
 #[cfg_attr(target_os = "linux", path = "../linux/sources/media.rs")]
+#[cfg_attr(target_os = "android", path = "../android/sources/media.rs")]
 mod sys;
 pub use sys::{decode, start};
 #[cfg(target_os = "macos")]
 pub use sys::wake;
 #[cfg(target_os = "linux")]
 pub use sys::{art, pid, raise};
+#[cfg(target_os = "android")]
+pub use sys::{from_rgba, publish};
 
 #[derive(Clone)]
 pub struct Art {

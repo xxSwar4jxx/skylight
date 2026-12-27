@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 #[cfg_attr(windows, path = "../windows/sources/memory.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/memory.rs")]
-#[cfg_attr(target_os = "linux", path = "../linux/sources/memory.rs")]
+#[cfg_attr(any(target_os = "linux", target_os = "android"), path = "../linux/sources/memory.rs")]
 mod os;
 pub use os::now;
 use os::private;

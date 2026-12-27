@@ -382,7 +382,7 @@ fn system_locale() -> Option<String> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn system_locale() -> Option<String> {
     for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(v) = std::env::var(name) {

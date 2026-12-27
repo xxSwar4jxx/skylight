@@ -55,6 +55,7 @@ use themes::*;
 #[cfg_attr(windows, path = "../windows/settings.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/settings.rs")]
 #[cfg_attr(target_os = "linux", path = "../linux/settings.rs")]
+#[cfg_attr(target_os = "android", path = "../android/settings.rs")]
 mod frame;
 pub use frame::{Frame, Proc};
 #[cfg(windows)]
@@ -776,6 +777,11 @@ impl Settings {
     /// or rename input.
     pub fn listens(&self) -> bool {
         self.listening.is_some() || self.unfolded.is_some() || self.delete_modal.is_some() || self.rename_edit.is_some()
+    }
+
+    /// True while a settings field takes typed characters.
+    pub fn writing(&self) -> bool {
+        self.typing || self.rename_edit.is_some()
     }
 
     fn longest(&self) -> f32 {

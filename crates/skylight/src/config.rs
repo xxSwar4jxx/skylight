@@ -354,7 +354,7 @@ impl Config {
         let base = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default());
         #[cfg(target_os = "macos")]
         let base = crate::boot::folder();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         let base = crate::boot::folder("XDG_CONFIG_HOME", ".config");
         base.join("Skylight").join("settings.txt")
     }

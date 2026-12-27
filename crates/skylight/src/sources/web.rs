@@ -4,10 +4,10 @@ use windows::core::Result;
 
 #[cfg_attr(windows, path = "../windows/sources/web.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/web.rs")]
-#[cfg_attr(target_os = "linux", path = "../linux/sources/web.rs")]
+#[cfg_attr(any(target_os = "linux", target_os = "android"), path = "../linux/sources/web.rs")]
 mod sys;
 use sys::ask;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub use sys::request;
 pub use sys::{fetch, moved};
 

@@ -8,6 +8,7 @@ use std::thread;
 #[cfg_attr(windows, path = "../windows/sources/launcher.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/launcher.rs")]
 #[cfg_attr(target_os = "linux", path = "../linux/sources/launcher.rs")]
+#[cfg_attr(target_os = "android", path = "../android/sources/launcher.rs")]
 mod sys;
 
 /// An app that can be started.

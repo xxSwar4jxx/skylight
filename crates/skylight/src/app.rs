@@ -53,6 +53,7 @@ mod updates;
 // A Mac offers the calls of Windows, so it runs the same file.
 #[cfg_attr(any(windows, target_os = "macos"), path = "windows/app.rs")]
 #[cfg_attr(target_os = "linux", path = "linux/app.rs")]
+#[cfg_attr(target_os = "android", path = "android/app.rs")]
 mod os;
 
 /// Argument that lets a new process wait for the old one.
@@ -572,7 +573,7 @@ fn cover(old: Area, new: Area) -> Area {
 
 /// The theme's rounded font where the system has it, or else the chosen one.
 fn font(config: &Config) -> Option<&str> {
-    let rounded = (cfg!(target_os = "linux") && config.theme.ribbon).then_some("Quicksand");
+    let rounded = (cfg!(any(target_os = "linux", target_os = "android")) && config.theme.ribbon).then_some("Quicksand");
     rounded.or(config.font.as_deref())
 }
 
@@ -1481,7 +1482,7 @@ impl App {
                 Event::IconChosen(chosen) => self.icon_chosen(chosen)?,
                 Event::CustomImage(chosen) => self.custom_image_chosen(chosen)?,
                 Event::CustomImported(got) => self.custom_imported(got)?,
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "android"))]
                 Event::Desktop(news) => self.desktop(news)?,
                 Event::Picture(got) => self.pictured(got.map(|p| *p))?,
                 Event::Reel(frame) => self.reeled(*frame)?,
@@ -1778,7 +1779,7 @@ impl App {
     /// Forgets that the button was held, which others are told of now.
     fn unpress(&mut self) -> Result<()> {
         (self.pressed, self.spent, self.press) = (false, false, None);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         os::let_go();
         for bead in [self.views.clips.as_ref().and_then(|v| v.bead()), self.views.shelf.as_ref().and_then(|v| v.bead())].into_iter().flatten() {
             bead.let_go(&self.ui)?;
@@ -2324,7 +2325,9 @@ impl App {
     /// which days have one.
     fn plan(&mut self) -> Result<()> {
         let todo = self.views.todo.as_ref().filter(|_| self.config.todo_card);
-        let (next, marks) = todo.map_or((None, vec![]), |t| (t.next(), t.marks()));
+        let (next, mut marks) = todo.map_or((None, vec![]), |t| (t.next(), t.marks()));
+        #[cfg(target_os = "android")]
+        marks.extend(crate::android::hub::calendar_marks());
         if let Some(view) = &mut self.views.calendar {
             view.mark(&self.ui, marks)?;
         }

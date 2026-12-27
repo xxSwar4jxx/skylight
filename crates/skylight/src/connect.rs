@@ -293,7 +293,7 @@ fn target() -> PathBuf {
     let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default());
     #[cfg(target_os = "macos")]
     let base = crate::boot::folder();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     let base = crate::boot::folder("XDG_DATA_HOME", ".local/share");
     base.join("Skylight").join(HOOK)
 }

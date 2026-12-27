@@ -12,7 +12,7 @@
 - [Updates](#updates)
 - [Build it yourself](#build-it-yourself)
 
-This is a first Android port. The island sits at the top of a phone or tablet, over other apps, and uses the same themes as the desktop app.
+The Android app runs the same Rust island as the desktop: the real views, settings, spring compositor, 3D device models and software renderer. A thin Android shell only hosts the overlay, forwards touches and keys, and feeds media, notices, apps, calendar, battery, Bluetooth, clipboard and shares into that engine.
 
 ## What it needs
 
@@ -32,13 +32,13 @@ To remove it, stop the island and uninstall Skylight like any other app. Tasks a
 
 | Do this | To |
 |---|---|
-| Tap the island | Open it. Tap outside, or swipe down, to close |
+| Tap the island | Open it, as on the desktop |
 | Swipe sideways while it is open | Switch card |
-| Press and hold | Quick settings |
-| Tap the gear beside the open island | The same quick settings |
-| Turn the screen off | The island rests, and does not draw |
+| Press and hold | Open settings |
+| Open Settings from the app | The same desktop settings window |
+| Type in search, to-do, command or AI | The soft keyboard, once a field is focused |
 
-The island stays clear of the camera cutout. In landscape it still sits at the top, and a card is never wider than the screen. A tablet uses a wider card.
+The desktop canvas is scaled to the phone or tablet so the island and settings keep their proportions.
 
 ## Permissions
 
@@ -48,73 +48,62 @@ The island asks only when it needs to:
 |---|---|---|
 | Display over other apps | Before the island can start | The island cannot show |
 | A quiet notice that Skylight is on | When the island starts, on Android 13 and later | The island still runs; Android may hide the notice |
-| Notification access | When you use music or notifications | Those two cards stay empty. Focus, to-do, battery and themes still work |
-| Nearby devices / Bluetooth | When you turn Bluetooth alerts on | Battery alerts still work |
-| Calendar | When you open the calendar card | The month still shows, without event dots |
+| Notification access | When music or notifications are first used | Those cards stay empty. Focus, to-do, battery and themes still work |
+| Nearby devices / Bluetooth | When a Bluetooth device is read | Battery alerts still work |
+| Calendar | When calendar access is already allowed, event days are marked | The month still shows, without event dots |
 | Install updates | When you tap **Update** | The island keeps working. You can still install a newer APK by hand |
 
 Nothing is asked at install beyond what Android itself requires to put the APK on the phone. Checking for an update uses the network, and only after you ask.
 
 ## What works
 
-- The island over other apps, under the camera
-- Tap, swipe and press-and-hold
+- The real desktop island, cards and settings, drawn by the Rust engine
+- The same spring animations, themes and 3D device models as on a computer
+- Tap, swipe, press-and-hold, scroll and typing
 - Portrait, landscape, phone and tablet
-- The sixteen desktop themes, including Ribbon, Angel, Christmas and the three picture kits
 - Music controls for the player Android names as now playing
 - Notifications, once access is allowed
 - Battery and charger alerts
 - Bluetooth connect and disconnect, once allowed
-- Focus timer and to-do
-- Calendar month, with event dots and the next event once calendar access is allowed
-- Clipboard history of what you copy while the island can see it
-- App launcher with pinning
+- Focus timer, to-do, pet, reminders, extras and Theme Studio
+- Calendar month, with event dots once calendar access is allowed
+- Clipboard history of what you copy
+- App launcher with real app icons
 - Shelf for files and links shared to Skylight
-- A pixel pet on the bar
-- Settings for themes, colours, extras, album-cover tint, island or notch, language and pet
-- Rest while the screen is off
+- Settings saved with the same `config.rs` files as the desktop
 - A check for a newer signed APK, only when you ask
-
-The drawing is the island itself, not Android's usual buttons: the same pill height, card width, corner radius, Inter type and card spacing as on a computer.
 
 ## What does not yet
 
-These stay on the desktop for now:
+These stay limited by Android:
 
-- AI tools, usage and replies, and pairing with a PC
-- Calls and voice chat
-- Volume for each app
-- Synced lyrics
-- The `sky` command, builds and tests
-- Desktop plugins
 - Live glass blur of the apps behind the island. Glass themes use the same tint, without a live blur
-- Drag and drop from other windows onto the island. On Android, share a file or link to Skylight instead
-- Reading the clipboard while another app is in front, which Android limits
-
-macOS already leaves notifications out. Android can show them, but only after notification access.
-
-## Updates
-
-Open **Check for updates** in the app, or from quick settings. Skylight then reads the latest GitHub Release of `xxSwar4jxx/skylight`, unless you set another `owner/name` in the app's `update_repo` setting. It compares that version with the one installed.
-
-If a newer signed `.apk` is there, tap **Update**. The file is saved in the app cache, and Android's installer asks before it replaces Skylight. The island never downloads or installs an update on its own.
-
-A release APK has to be signed with the same key as the installed app. Keep that keystore and its `keystore.properties` outside the repository.
+- Per-app volume and mixed-output level meters
+- Drag and drop from other windows onto the island. Share a file or link to Skylight instead
+- Global desktop shortcuts
+- Calls and voice chat, which need desktop audio APIs
 
 ## Where things are
 
 | What | Where |
 |---|---|
 | The app | The APK you installed |
-| To-do | The app's own folder, `todo.txt` |
-| Theme | The app's own settings |
+| Settings, to-do, themes | The app's own folder, through Skylight's `config.rs` |
+
+## Updates
+
+Open **Check for updates** in the app. Skylight then reads the latest GitHub Release of `xxSwar4jxx/skylight`, unless you set another `owner/name` in the app's `update_repo` setting. It compares that version with the one installed.
+
+If a newer signed `.apk` is there, tap **Update**. The file is saved in the app cache, and Android's installer asks before it replaces Skylight. The island never downloads or installs an update on its own.
+
+A release APK has to be signed with the same key as the installed app. Keep that keystore and its `keystore.properties` outside the repository.
 
 ## Build it yourself
 
 You need [Rust](https://rustup.rs), the Android SDK with platform 34, build-tools 34, and an NDK, plus JDK 17 and Gradle 8.
 
 ```sh
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 export ANDROID_HOME="$HOME/android-sdk"
 ./scripts/android-natives.sh
 cd android
@@ -138,4 +127,4 @@ cd android
 
 `android/keystore.properties` is read if it is there, and is ignored by git. The signed APK is `android/app/build/outputs/apk/release/app-release.apk`. Check it with `apksigner verify --print-certs`.
 
-`cargo test --workspace --locked` still builds and tests the desktop crates, and the shared Android logic in `crates/skylight-core`.
+`cargo test --workspace --locked` still builds and tests the desktop crates. The Android library is the same `skylight` crate, built as `libskylight_android.so`.

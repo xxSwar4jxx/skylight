@@ -45,6 +45,12 @@ impl Fonts {
         self.system.get_or_init(|| {
             let mut db = fontdb::Database::new();
             db.load_system_fonts();
+            #[cfg(target_os = "android")]
+            {
+                db.load_fonts_dir("/system/fonts");
+                db.load_fonts_dir("/system/product/fonts");
+                db.load_fonts_dir("/product/fonts");
+            }
             db
         })
     }

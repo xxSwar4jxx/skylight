@@ -2279,7 +2279,7 @@ impl App {
             None => drop(pins::forget(&pins::folder())),
         }
         // Pictures that became files as they were dragged out.
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         crate::drag::tidy();
         self.clips_changed()
     }

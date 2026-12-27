@@ -15,7 +15,7 @@ use windows::core::Result;
 
 #[cfg_attr(windows, path = "../windows/sources/voice.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/voice.rs")]
-#[cfg_attr(target_os = "linux", path = "../linux/sources/voice.rs")]
+#[cfg_attr(any(target_os = "linux", target_os = "android"), path = "../linux/sources/voice.rs")]
 mod sys;
 #[cfg(windows)]
 pub(super) fn sealed(data: &[u8], lock: bool) -> windows::core::Result<Vec<u8>> {

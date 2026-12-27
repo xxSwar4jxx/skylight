@@ -38,11 +38,11 @@ android {
         applicationId "app.skylight"
         minSdk 26
         targetSdk 34
-        versionCode 811
-        versionName "0.8.11"
+        versionCode 812
+        versionName "0.8.12"
         buildConfigField "String", "UPDATE_REPO", "\"xxSwar4jxx/skylight\""
         ndk {
-            abiFilters "arm64-v8a", "armeabi-v7a", "x86_64", "x86"
+            abiFilters "arm64-v8a", "armeabi-v7a", "x86_64"
         }
     }
     signingConfigs {

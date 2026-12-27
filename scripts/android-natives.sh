@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the shared island library for each Android ABI the APK carries.
+# Builds the real Skylight engine as a shared library for each Android ABI.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
@@ -18,19 +18,22 @@ api=26
 
 build_one() {
   local abi="$1" target="$2" clang="$3"
-  export "CARGO_TARGET_$(echo "$target" | tr 'a-z-' 'A-Z_')_LINKER=$prebuilt/${clang}${api}-clang"
+  local linker="$prebuilt/${clang}${api}-clang"
+  export "CARGO_TARGET_$(echo "$target" | tr 'a-z-' 'A-Z_')_LINKER=$linker"
+  export "CC_${target//-/_}=$linker"
+  export "CXX_${target//-/_}=${linker}++"
+  export "AR_${target//-/_}=$prebuilt/llvm-ar"
   export AR="$prebuilt/llvm-ar"
   if command -v rustup >/dev/null 2>&1; then
-    rustup run stable cargo build -p skylight-core --release --target "$target" --locked
+    rustup run stable cargo build -p skylight --release --target "$target" --locked
   else
-    cargo build -p skylight-core --release --target "$target" --locked
+    cargo build -p skylight --release --target "$target" --locked
   fi
   mkdir -p "$out/$abi"
-  cp "$root/target/$target/release/libskylight_core.so" "$out/$abi/"
+  cp "$root/target/$target/release/libskylight.so" "$out/$abi/libskylight_android.so"
 }
 
 build_one arm64-v8a aarch64-linux-android aarch64-linux-android
 build_one armeabi-v7a armv7-linux-androideabi armv7a-linux-androideabi
 build_one x86_64 x86_64-linux-android x86_64-linux-android
-build_one x86 i686-linux-android i686-linux-android
 echo "Native libraries are in $out"

@@ -47,7 +47,7 @@ What differs between the systems has its own folder, with the same file names in
 | `packaging/windows`, `packaging/linux`, `packaging/macos` | Installing, removing and packing |
 | `crates/skylight-compose` | Linux only: does the part of the Windows compositor that the island uses |
 | `crates/skylight-mac` | macOS only: offers the Windows calls that the island uses, on Core Animation and AppKit |
-| `crates/skylight-core` | Island state, themes, layout and cards shared with Android |
+| `crates/skylight` | The island, including the Android host that runs the same engine |
 | `android` | The Android app: overlay, permissions and drawing |
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) says more about the crates, and what matters in a change.

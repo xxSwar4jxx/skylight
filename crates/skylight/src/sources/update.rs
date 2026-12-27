@@ -12,6 +12,7 @@ use std::{fmt, fs};
 #[cfg_attr(windows, path = "../windows/sources/update.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/update.rs")]
 #[cfg_attr(target_os = "linux", path = "../linux/sources/update.rs")]
+#[cfg_attr(target_os = "android", path = "../android/sources/update.rs")]
 mod sys;
 pub use sys::installed;
 use sys::{folder, run, sum, SETUP};

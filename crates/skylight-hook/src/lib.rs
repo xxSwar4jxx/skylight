@@ -2,7 +2,7 @@
 
 #[cfg_attr(windows, path = "windows/talk.rs")]
 #[cfg_attr(target_os = "macos", path = "mac/talk.rs")]
-#[cfg_attr(target_os = "linux", path = "linux/talk.rs")]
+#[cfg_attr(any(target_os = "linux", target_os = "android"), path = "linux/talk.rs")]
 mod talk;
 pub mod step;
 pub use talk::*;

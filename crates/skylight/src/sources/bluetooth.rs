@@ -11,8 +11,11 @@ use std::time::{Duration, Instant};
 #[cfg_attr(windows, path = "../windows/sources/bluetooth.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/bluetooth.rs")]
 #[cfg_attr(target_os = "linux", path = "../linux/sources/bluetooth.rs")]
+#[cfg_attr(target_os = "android", path = "../android/sources/bluetooth.rs")]
 mod os;
 pub use os::start;
+#[cfg(target_os = "android")]
+pub use os::note;
 
 /// Headsets tell their battery level a moment after connecting.
 const SETTLE: Duration = Duration::from_millis(1500);

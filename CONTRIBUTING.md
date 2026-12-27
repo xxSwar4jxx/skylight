@@ -24,7 +24,7 @@ settings files of tools already connected.
 | `crates/skylight-hook` | `skylight-hook`, which AI tools call, and the `sky` command |
 | `crates/skylight-compose` | Linux only: stands in for the part of the Windows compositor the views use |
 | `crates/skylight-mac` | macOS only: the same part, and the other Windows calls the island makes, on Core Animation and AppKit |
-| `crates/skylight-core` | Island logic shared with the Android app |
+| `crates/skylight` | The island itself, including the Android host that runs the same engine |
 | `android` | Overlay, permissions and drawing on a phone or tablet |
 | `crates/skylight/lang` | Embedded language files (see [docs/languages.md](docs/languages.md)) |
 | `packaging` | Installing, removing, and packing a release |

@@ -1432,6 +1432,7 @@ dependencies = [
  "fontdb",
  "gif",
  "image",
+ "jni",
  "libc",
  "notify",
  "objc2",

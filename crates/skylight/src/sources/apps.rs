@@ -7,6 +7,7 @@ use std::sync::Arc;
 #[cfg_attr(windows, path = "../windows/sources/apps.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/apps.rs")]
 #[cfg_attr(target_os = "linux", path = "../linux/sources/apps.rs")]
+#[cfg_attr(target_os = "android", path = "../android/sources/apps.rs")]
 mod sys;
 pub use sys::exe;
 #[cfg(windows)]

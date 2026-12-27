@@ -3,7 +3,7 @@
 
 #[cfg_attr(windows, path = "../windows/render/icons.rs")]
 #[cfg_attr(target_os = "macos", path = "../windows/render/icons.rs")]
-#[cfg_attr(target_os = "linux", path = "../linux/render/icons.rs")]
+#[cfg_attr(any(target_os = "linux", target_os = "android"), path = "../linux/render/icons.rs")]
 mod pen;
 pub use pen::draw;
 

@@ -37,7 +37,14 @@ class MainActivity : Activity() {
         }
         column.addView(label("Skylight", 28f, 0xFFFFFFFF.toInt()))
         column.addView(label("The island for the top of your phone.", 15f, 0xFFB0B4BE.toInt()))
-        column.addView(button("Settings") { startActivity(Intent(this, SettingsActivity::class.java)) })
+        column.addView(button("Settings") {
+            if (!Settings.canDrawOverlays(this)) {
+                askOverlay()
+                return@button
+            }
+            IslandService.start(this)
+            startActivity(Intent(this, SettingsActivity::class.java))
+        })
         status = label("", 14f, 0xFFD0D4DC.toInt())
         column.addView(status)
         column.addView(button("Allow the island over other apps") { askOverlay() })
@@ -103,10 +110,19 @@ class MainActivity : Activity() {
     }
 
     private fun takeShare(intent: Intent?) {
-        val text = intent?.getStringExtra(Intent.EXTRA_TEXT) ?: intent?.dataString ?: return
-        val prefs = getSharedPreferences("skylight", MODE_PRIVATE)
-        val old = prefs.getString("shelf", "") ?: ""
-        prefs.edit().putString("shelf", (listOf(text) + old.lines().filter { it.isNotBlank() }).take(10).joinToString("\n")).apply()
+        val texts = mutableListOf<String>()
+        intent?.getStringExtra(Intent.EXTRA_TEXT)?.let { texts += it }
+        intent?.getStringArrayListExtra(Intent.EXTRA_TEXT)?.let { texts += it }
+        intent?.dataString?.let { texts += it }
+        if (texts.isEmpty()) return
+        if (Settings.canDrawOverlays(this)) IslandService.start(this)
+        texts.forEach { text ->
+            if (IslandService.instance != null) Engine.shelf(text)
+            else {
+                val start = Intent(this, IslandService::class.java).putExtra("shelf", text)
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(start) else startService(start)
+            }
+        }
     }
 
     private fun askCalendar() {

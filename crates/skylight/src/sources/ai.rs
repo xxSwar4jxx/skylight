@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg_attr(windows, path = "../windows/sources/ai.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/ai.rs")]
-#[cfg_attr(target_os = "linux", path = "../linux/sources/ai.rs")]
+#[cfg_attr(any(target_os = "linux", target_os = "android"), path = "../linux/sources/ai.rs")]
 mod sys;
 use sys::{called, listen, running, Line, HOME};
 

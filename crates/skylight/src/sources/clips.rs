@@ -8,6 +8,7 @@ use std::sync::Arc;
 #[cfg_attr(windows, path = "../windows/sources/clips.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/clips.rs")]
 #[cfg_attr(target_os = "linux", path = "../linux/sources/clips.rs")]
+#[cfg_attr(target_os = "android", path = "../android/sources/clips.rs")]
 pub mod os;
 /// `put` places something on the clipboard. `LOOKS` is how often `look` has to
 /// be called, on a system that does not say when something was copied.

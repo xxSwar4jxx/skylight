@@ -136,7 +136,7 @@ impl Glass {
     /// Without anything to show behind it, it is dark.
     fn see_through(&self, on: bool) -> Result<()> {
         // What is behind shows through the window itself.
-        if cfg!(target_os = "linux") {
+        if cfg!(any(target_os = "linux", target_os = "android")) {
             self.pane.SetOpacity(0.0)?;
             return self.tint.SetColor(color(TINT, mix(PLAIN, 1.0, self.black)));
         }
