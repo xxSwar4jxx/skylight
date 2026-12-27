@@ -157,7 +157,9 @@ notifications that Windows keeps points to. Nothing is sent anywhere.
 service. Turn them off in settings. Titles from a web
 browser are not sent unless you made the browser your favourite player.
 
-**On a phone.** The Android island reads the song Android names as now playing, the battery, and, if you allow them, notifications and the names of Bluetooth devices that come or go. Tasks stay in a file on the phone. Nothing is sent anywhere. Lyrics, AI tools and voice chat are not on the phone yet. [The Android guide](docs/android.md) says more.
+**On a phone.** The Android island reads the song Android names as now playing, the battery, and, if you allow them, notifications and the names of Bluetooth devices that come or go. Tasks stay in a file on the phone. Lyrics, AI tools and voice chat are not on the phone yet.
+
+When you tap **Check for updates**, the phone asks GitHub for the latest release of the configured repository and, if you then tap **Update**, downloads that APK. The request sends no account, tasks or song. Nothing is installed until Android's own installer asks you. [The Android guide](docs/android.md) says more.
 
 ## Build
 

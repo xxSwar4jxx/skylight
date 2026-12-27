@@ -5,6 +5,10 @@
 *.cer
 *.snk
 *.key
+*.jks
+*.keystore
+*.p12
+keystore.properties
 *.msix
 *.jsonl
 .env*

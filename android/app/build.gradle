@@ -3,6 +3,34 @@ plugins {
     id "org.jetbrains.kotlin.android"
 }
 
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = {
+    def fromEnv = System.getenv("SKYLIGHT_KEYSTORE_PROPS")
+    if (fromEnv) {
+        def file = new File(fromEnv)
+        if (file.exists()) return file
+    }
+    def local = rootProject.file("keystore.properties")
+    if (local.exists()) return local
+    return null
+}()
+if (keystorePropertiesFile != null) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
+def signingValue = { String envName, String propName ->
+    def env = System.getenv(envName)
+    if (env != null && !env.isEmpty()) return env
+    def prop = keystoreProperties.getProperty(propName)
+    return prop
+}
+
+def releaseStorePath = signingValue("SKYLIGHT_KEYSTORE_PATH", "storeFile")
+def releaseStorePassword = signingValue("SKYLIGHT_KEYSTORE_PASSWORD", "storePassword")
+def releaseKeyAlias = signingValue("SKYLIGHT_KEY_ALIAS", "keyAlias") ?: "skylight"
+def releaseKeyPassword = signingValue("SKYLIGHT_KEY_PASSWORD", "keyPassword") ?: releaseStorePassword
+def canSignRelease = releaseStorePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword && file(releaseStorePath).exists()
+
 android {
     namespace "app.skylight"
     compileSdk 34
@@ -12,13 +40,27 @@ android {
         targetSdk 34
         versionCode 1
         versionName "0.8.5"
+        buildConfigField "String", "UPDATE_REPO", "\"xxSwar4jxx/skylight\""
         ndk {
             abiFilters "arm64-v8a", "armeabi-v7a", "x86_64", "x86"
+        }
+    }
+    signingConfigs {
+        release {
+            if (canSignRelease) {
+                storeFile file(releaseStorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
         }
     }
     buildTypes {
         release {
             minifyEnabled false
+            if (canSignRelease) {
+                signingConfig signingConfigs.release
+            }
         }
         debug {
             debuggable true
@@ -30,6 +72,9 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    buildFeatures {
+        buildConfig true
     }
     sourceSets {
         main {
@@ -44,3 +89,13 @@ tasks.register("cargoNdk", Exec) {
 }
 
 tasks.named("preBuild").configure { dependsOn("cargoNdk") }
+
+tasks.configureEach { task ->
+    if (task.name == "assembleRelease" || task.name == "bundleRelease") {
+        task.doFirst {
+            if (!canSignRelease) {
+                throw new GradleException("Release signing needs SKYLIGHT_KEYSTORE_PROPS, android/keystore.properties, or SKYLIGHT_KEYSTORE_PATH and the matching password variables.")
+            }
+        }
+    }
+}

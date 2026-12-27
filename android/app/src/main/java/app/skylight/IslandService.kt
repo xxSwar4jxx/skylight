@@ -433,9 +433,13 @@ class IslandService : Service() {
             4 -> askBluetooth()
             5 -> view.notch = !view.notch
             6 -> {
-                NativeCore.close(ptr)
+                val intent = Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("ask", "update")
+                startActivity(intent)
             }
-            7 -> stopSelf()
+            7 -> NativeCore.close(ptr)
+            8 -> stopSelf()
         }
     }
 

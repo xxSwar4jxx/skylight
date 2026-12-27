@@ -17,6 +17,8 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var updateStatus: TextView
+    private var offer: Updates.Offer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,11 +42,18 @@ class MainActivity : Activity() {
         column.addView(button("Allow the island over other apps") { askOverlay() })
         column.addView(button("Start the island") { startIsland() })
         column.addView(button("Stop the island") { IslandService.stop(this); refresh() })
+        column.addView(button("Check for updates") { checkUpdates() })
+        updateStatus = label("Updates are checked only when you ask. Nothing is installed until you tap Update.", 13f, 0xFF8A8F9A.toInt())
+        column.addView(updateStatus)
+        column.addView(button("Update") { installUpdate() })
         column.addView(label("Music and notifications are asked for only when you open those cards, or from quick settings. Saying no leaves the rest of the island working.", 13f, 0xFF8A8F9A.toInt()))
         val scroll = ScrollView(this)
         scroll.addView(column)
         setContentView(scroll)
-        if (intent?.getStringExtra("ask") == "bluetooth") askBluetooth()
+        when (intent?.getStringExtra("ask")) {
+            "bluetooth" -> askBluetooth()
+            "update" -> checkUpdates()
+        }
     }
 
     override fun onResume() {
@@ -91,5 +100,60 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 3)
         }
+    }
+
+    private fun checkUpdates() {
+        updateStatus.text = "Looking at GitHub Releases…"
+        offer = null
+        Thread {
+            val result = try {
+                Updates.check(this)
+            } catch (e: Exception) {
+                Updates.Result.Failed(e.message ?: "Could not check for updates")
+            }
+            runOnUiThread {
+                when (result) {
+                    is Updates.Result.Current -> updateStatus.text = "This is the latest version (${result.version})."
+                    is Updates.Result.Available -> {
+                        offer = result.offer
+                        updateStatus.text = "Version ${result.offer.version} is ready. Tap Update to download it and open the installer."
+                    }
+                    is Updates.Result.Failed -> updateStatus.text = result.reason
+                }
+            }
+        }.start()
+    }
+
+    private fun installUpdate() {
+        val next = offer
+        if (next == null) {
+            updateStatus.text = "Check for updates first."
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            updateStatus.text = "Allow Skylight to install updates, then tap Update again."
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        updateStatus.text = "Downloading ${next.version}…"
+        Thread {
+            try {
+                val file = Updates.download(this, next)
+                runOnUiThread { openInstaller(file.name) }
+            } catch (e: Exception) {
+                runOnUiThread { updateStatus.text = e.message ?: "The download failed" }
+            }
+        }.start()
+    }
+
+    private fun openInstaller(name: String) {
+        val uri = ApkProvider.uriFor(name)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        updateStatus.text = "Opening the installer. Android asks before it replaces the app."
+        startActivity(intent)
     }
 }

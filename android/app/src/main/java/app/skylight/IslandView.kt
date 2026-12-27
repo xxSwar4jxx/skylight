@@ -115,6 +115,7 @@ class IslandView(context: Context) : View(context) {
             if (listenerOn) "Music and alerts  ·  On" else "Allow music and alerts",
             if (bluetoothOn) "Bluetooth  ·  On" else "Allow Bluetooth",
             if (notch) "Style  ·  Notch" else "Style  ·  Island",
+            "Check for updates",
             "Hide island",
             "Quit",
         )
