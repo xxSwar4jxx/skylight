@@ -38,6 +38,13 @@ class IslandService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var windows: WindowManager
     private lateinit var media: MediaHub
+    private lateinit var phone: PhoneHub
+    private var calYear = 2026
+    private var calMonth = 0
+    private val shelf = mutableListOf<String>()
+    private val clipHistory = mutableListOf<String>()
+    private var cachedApps = emptyList<PhoneHub.App>()
+    private var cachedPins = emptySet<String>()
     private var root: FrameLayout? = null
     private var island: IslandView? = null
     private var field: EditText? = null
@@ -46,6 +53,7 @@ class IslandService : Service() {
     private var listenerOn = false
     private var screenOn = true
     private var typing = false
+    private var typingMode = "todo"
     private var noticePkg = ""
     private var lastForm = -1
     private var animator: ValueAnimator? = null
@@ -118,6 +126,10 @@ class IslandService : Service() {
         instance = this
         windows = getSystemService(WINDOW_SERVICE) as WindowManager
         media = MediaHub(this)
+        phone = PhoneHub(this)
+        val now = java.util.Calendar.getInstance()
+        calYear = now.get(java.util.Calendar.YEAR)
+        calMonth = now.get(java.util.Calendar.MONTH)
         startForeground(7, notice())
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
@@ -213,6 +225,36 @@ class IslandService : Service() {
         island?.focusRest = NativeCore.focusResting(ptr)
         island?.focusRun = island?.focusLive == true && NativeCore.focusLeft(ptr, unix) > 0 && runGuess()
         island?.wave = wave(now.playing)
+        island?.coverTint = prefs().getInt("cover_tint", 20)
+        island?.notch = prefs().getBoolean("notch", false)
+        island?.petName = prefs().getString("pet", "") ?: ""
+        island?.petFrame = ((SystemClock.uptimeMillis() / 400) % 2).toInt()
+        island?.language = prefs().getInt("language", 0)
+        island?.extrasClock = prefs().getBoolean("bar_clock", false)
+        island?.extrasDate = prefs().getBoolean("bar_date", false)
+        island?.extrasBattery = prefs().getBoolean("bar_battery", false)
+        island?.extrasTasks = prefs().getBoolean("bar_tasks", false)
+        val clock = java.util.Calendar.getInstance()
+        island?.clockText = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", Locale.getDefault()).format(Date())
+        island?.dateText = SimpleDateFormat("EEE d", Locale.getDefault()).format(Date())
+        island?.calToday = clock.get(java.util.Calendar.DAY_OF_MONTH)
+        val pins = prefs().getStringSet("pins", emptySet()) ?: emptySet()
+        if (cachedApps.isEmpty() || cachedPins != pins) {
+            cachedApps = phone.apps(pins)
+            cachedPins = pins
+        }
+        val query = island?.query.orEmpty()
+        island?.apps = if (query.isBlank()) cachedApps else cachedApps.filter { it.name.contains(query, ignoreCase = true) }
+        val copied = phone.clipboard().map { it.text }
+        copied.forEach { if (it !in clipHistory) clipHistory.add(0, it) }
+        val clipQuery = island?.query.orEmpty()
+        island?.clips = clipHistory.filter { clipQuery.isBlank() || it.contains(clipQuery, ignoreCase = true) }.take(8)
+        val savedShelf = prefs().getString("shelf", "")?.lines()?.filter { it.isNotBlank() }.orEmpty()
+        island?.shelf = (shelf + savedShelf).distinct().take(10)
+        island?.calYear = calYear
+        island?.calMonth = calMonth
+        island?.calMarks = phone.monthMarks(calYear, calMonth, calendarAllowed())
+        island?.upcoming = phone.nextEvent(calendarAllowed())
         refresh()
     }
 
@@ -260,8 +302,10 @@ class IslandService : Service() {
         val view = island ?: return
         view.form = NativeCore.viewForm(ptr)
         view.kind = NativeCore.viewMain(ptr).let { if (it < 0) NativeCore.MUSIC else it }
+        if (view.kind == NativeCore.CALENDAR && view.form == 3 && !calendarAllowed()) askCalendar()
         view.bubble = NativeCore.viewBubble(ptr)
         NativeCore.setCardHeight(ptr, view.cardHeight())
+        NativeCore.applyTheme(ptr, prefs().getInt("theme", 0))
         view.fill = NativeCore.themeFill(ptr)
         view.line = NativeCore.themeLine(ptr)
         view.ink = NativeCore.themeInk(ptr)
@@ -278,6 +322,13 @@ class IslandService : Service() {
         view.listenerOn = listenerOn
         view.bluetoothOn = bluetoothAllowed()
         view.gear = view.form == 3
+        val accent = CoverTint.accent(view.art)
+        if (prefs().getBoolean("cover_tint_on", true) && view.form != 0) {
+            view.fill = CoverTint.blend(NativeCore.themeFill(ptr), accent, prefs().getInt("cover_tint", 20), view.paper)
+            if (prefs().getBoolean("cover_line", false)) {
+                CoverTint.outline(accent, view.paper)?.let { view.line = it }
+            }
+        }
         view.todo = (0 until NativeCore.todoCount(ptr)).map { NativeCore.todoText(ptr, it) to NativeCore.todoDone(ptr, it) }
         view.todoLeft = NativeCore.todoLeft(ptr)
         val pic = NativeCore.themePicture(ptr)
@@ -295,10 +346,22 @@ class IslandService : Service() {
         val density = resources.displayMetrics.density
         val form = NativeCore.viewForm(ptr)
         val expanded = form == 3
-        val x = NativeCore.frameX(ptr)
         val y = if (view.notch && !expanded) 0f else NativeCore.frameY(ptr)
-        val w = NativeCore.frameW(ptr)
+        var w = NativeCore.frameW(ptr)
         val h = NativeCore.frameH(ptr)
+        var x = NativeCore.frameX(ptr)
+        if (form == 1) {
+            var extra = 0f
+            if (prefs().getBoolean("bar_date", false)) extra += 52f
+            if (prefs().getBoolean("bar_clock", false)) extra += 48f
+            if (prefs().getBoolean("bar_battery", false)) extra += 58f
+            if (prefs().getBoolean("bar_tasks", false)) extra += 36f
+            if (extra > 0f) {
+                val screen = resources.displayMetrics.widthPixels / density
+                w = (126f + extra).coerceAtMost(screen - 24f)
+                x = ((screen - w) / 2f).coerceAtLeast(12f)
+            }
+        }
         if (expanded) {
             p.flags = overlayFlags(true)
             p.width = WindowManager.LayoutParams.MATCH_PARENT
@@ -359,9 +422,7 @@ class IslandService : Service() {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(hold)
                 if (view.hitGear(x, y)) {
-                    NativeCore.open(ptr, NativeCore.MENU)
-                    view.menuPage = 0
-                    refresh()
+                    startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     return true
                 }
                 if (view.hitBubble(x, y)) {
@@ -409,10 +470,24 @@ class IslandService : Service() {
                 NativeCore.todoTick(ptr, tap.substringAfter(":").toInt())
                 saveTodo()
             }
-            tap == "todo-add" -> startTyping()
+            tap == "todo-add" -> startTyping("todo")
+            tap == "find" -> startTyping(if (NativeCore.viewMain(ptr) == NativeCore.LAUNCHER) "apps" else "clips")
             tap == "open-notice" -> openNotice()
             tap == "menu-back" -> island?.menuPage = 0
             tap.startsWith("menu:") -> menu(tap.substringAfter(":").toInt())
+            tap == "cal-prev" -> shiftMonth(-1)
+            tap == "cal-next" -> shiftMonth(1)
+            tap.startsWith("clip:") -> {
+                val at = tap.substringAfter(":").toInt()
+                clipHistory.getOrNull(at)?.let { phone.copy(it) }
+            }
+            tap.startsWith("app:") -> island?.apps?.getOrNull(tap.substringAfter(":").toInt())?.let { phone.start(it.id) }
+            tap.startsWith("pin:") -> {
+                togglePin(tap.substringAfter(":").toInt())
+                cachedApps = emptyList()
+            }
+            tap.startsWith("shelf:") -> island?.shelf?.getOrNull(tap.substringAfter(":").toInt())?.let { phone.copy(it) }
+            tap == "pet-next" -> nextPet()
         }
         pulse()
     }
@@ -431,39 +506,84 @@ class IslandService : Service() {
             2 -> NativeCore.setTodoCard(ptr, !NativeCore.todoCardOn(ptr))
             3 -> askListener()
             4 -> askBluetooth()
-            5 -> view.notch = !view.notch
-            6 -> {
+            5 -> {
+                view.notch = !view.notch
+                prefs().edit().putBoolean("notch", view.notch).apply()
+            }
+            6 -> startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            7 -> {
                 val intent = Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     .putExtra("ask", "update")
                 startActivity(intent)
             }
-            7 -> NativeCore.close(ptr)
-            8 -> stopSelf()
+            8 -> NativeCore.close(ptr)
+            9 -> stopSelf()
         }
     }
 
-    private fun startTyping() {
+    private fun shiftMonth(by: Int) {
+        calMonth += by
+        if (calMonth < 0) { calMonth = 11; calYear-- }
+        if (calMonth > 11) { calMonth = 0; calYear++ }
+    }
+
+    private fun togglePin(at: Int) {
+        val app = island?.apps?.getOrNull(at) ?: return
+        val pins = (prefs().getStringSet("pins", emptySet()) ?: emptySet()).toMutableSet()
+        if (!pins.add(app.id)) pins.remove(app.id)
+        prefs().edit().putStringSet("pins", pins).apply()
+    }
+
+    private fun nextPet() {
+        val now = prefs().getString("pet", "") ?: ""
+        val all = listOf("") + Pet.ALL
+        val next = all[(all.indexOf(now).coerceAtLeast(0) + 1) % all.size]
+        prefs().edit().putString("pet", next).apply()
+    }
+
+    private fun calendarAllowed(): Boolean =
+        checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    private fun askCalendar() {
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("ask", "calendar"))
+    }
+
+    private fun startTyping(mode: String) {
         val edit = field ?: return
         typing = true
+        typingMode = mode
         params?.flags = overlayFlags(true) and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
         try { windows.updateViewLayout(root, params) } catch (_: Exception) {}
         edit.visibility = View.VISIBLE
         edit.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (48 * resources.displayMetrics.density).roundToInt()).apply {
             gravity = Gravity.BOTTOM
         }
-        edit.setText(island?.draft ?: "")
+        edit.setText(if (mode == "todo") island?.draft ?: "" else island?.query ?: "")
         edit.requestFocus()
         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(edit, InputMethodManager.SHOW_IMPLICIT)
         edit.setOnEditorActionListener { _, _, _ ->
             val text = edit.text.toString()
-            if (NativeCore.todoAdd(ptr, text)) saveTodo()
-            island?.draft = ""
+            if (typingMode == "todo") {
+                if (NativeCore.todoAdd(ptr, text)) saveTodo()
+                island?.draft = ""
+            } else {
+                island?.query = text
+            }
             stopTyping()
-            refresh()
+            pulse()
             true
         }
+        edit.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (typingMode == "todo") island?.draft = s?.toString().orEmpty()
+                else island?.query = s?.toString().orEmpty()
+                pulse()
+            }
+        })
     }
 
     private fun stopTyping() {

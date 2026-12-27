@@ -79,6 +79,27 @@ class IslandView(context: Context) : View(context) {
     var bluetoothOn = false
 
     var wave = floatArrayOf(0.3f, 0.6f, 0.45f, 0.8f, 0.35f)
+    var apps: List<PhoneHub.App> = emptyList()
+    var clips: List<String> = emptyList()
+    var shelf: List<String> = emptyList()
+    var calYear = 2026
+    var calMonth = 0
+    var calMarks: Set<Int> = emptySet()
+    var petName = ""
+    var petFrame = 0
+    var coverTint = 20
+    var extrasClock = false
+    var extrasDate = false
+    var extrasBattery = false
+    var extrasTasks = false
+    var clockText = ""
+    var dateText = ""
+    var language = 0
+    var query = ""
+    var upcoming = ""
+    var calToday = 1
+
+    private fun word(key: String) = Words.t(language, key)
 
     private val inter: Typeface = try {
         Typeface.createFromAsset(context.assets, "fonts/ui.ttf")
@@ -102,22 +123,27 @@ class IslandView(context: Context) : View(context) {
             val rows = todo.size.coerceIn(1, 5)
             42f + rows * 32f + 8f + 36f + 16f
         }
-        NativeCore.MENU -> 50f + 42f * menuRows().size.coerceIn(1, 9) + 14f
+        NativeCore.MENU -> 50f + 42f * menuRows().size.coerceIn(1, 10) + 14f
+        NativeCore.CLIPS -> 42f + 5f * 36f + 8f + 36f + 16f
+        NativeCore.LAUNCHER, NativeCore.SHELF -> 44f + 2f * 92f + 10f + 36f + 16f
+        NativeCore.PET -> 120f
+        NativeCore.CALENDAR -> 65f + 29f * 6f + 14f + if (upcoming.isNotEmpty()) 22f else 0f
         else -> 120f
     }
 
     fun menuRows(): List<String> = when (menuPage) {
         1 -> themes
         else -> listOf(
-            "Look",
+            word("Look"),
             if (focusCard) "Focus timer  ·  On" else "Focus timer  ·  Off",
-            if (todoCard) "To-do  ·  On" else "To-do  ·  Off",
+            if (todoCard) "${word("To-do")}  ·  On" else "${word("To-do")}  ·  Off",
             if (listenerOn) "Music and alerts  ·  On" else "Allow music and alerts",
             if (bluetoothOn) "Bluetooth  ·  On" else "Allow Bluetooth",
             if (notch) "Style  ·  Notch" else "Style  ·  Island",
-            "Check for updates",
-            "Hide island",
-            "Quit",
+            word("All settings"),
+            word("Check for updates"),
+            word("Hide island"),
+            word("Quit"),
         )
     }
 
@@ -138,6 +164,13 @@ class IslandView(context: Context) : View(context) {
         if (gear && form == 3) drawGear(canvas)
         canvas.restore()
         if (bubble >= 0 && form != 3) drawBubble(canvas)
+        if (petName.isNotEmpty() && form != 0 && form != 3) {
+            canvas.save()
+            canvas.translate(originX, originY)
+            canvas.scale(density, density)
+            Pet.draw(canvas, petName, islandW - 18f, islandH / 2f, 1.15f, petFrame)
+            canvas.restore()
+        }
     }
 
     private fun drawBody(c: Canvas) {
@@ -243,9 +276,36 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun drawIdle(c: Canvas) {
+        val parts = extras()
+        if (parts.isEmpty()) return
         inkPaint(13.5f, 600)
-        text.textAlign = Paint.Align.CENTER
-        c.drawText("Skylight", islandW / 2f, islandH / 2f + 5f, text)
+        text.textAlign = Paint.Align.LEFT
+        var x = 14f
+        parts.forEach { part ->
+            if (part == "battery") {
+                Glyphs.draw(c, Glyphs.BATTERY, x + 12f, islandH / 2f, 18f, ink)
+                x += 26f
+                c.drawText("$battery%", x, islandH / 2f + 5f, text)
+                x += text.measureText("$battery%") + 11f
+            } else if (part == "tasks") {
+                Glyphs.draw(c, Glyphs.CHECK, x + 8f, islandH / 2f, 15f, ink)
+                x += 19f
+                c.drawText("$todoLeft", x, islandH / 2f + 5f, text)
+                x += text.measureText("$todoLeft") + 11f
+            } else {
+                c.drawText(part, x, islandH / 2f + 5f, text)
+                x += text.measureText(part) + 11f
+            }
+        }
+    }
+
+    private fun extras(): List<String> {
+        val parts = mutableListOf<String>()
+        if (extrasDate && dateText.isNotEmpty()) parts += dateText
+        if (extrasClock && clockText.isNotEmpty()) parts += clockText
+        if (extrasBattery) parts += "battery"
+        if (extrasTasks) parts += "tasks"
+        return parts
     }
 
     private fun drawCompact(c: Canvas) {
@@ -267,16 +327,37 @@ class IslandView(context: Context) : View(context) {
             NativeCore.TODO -> {
                 inkPaint(13.5f, 600)
                 text.textAlign = Paint.Align.CENTER
-                val note = if (todoLeft == 0) "To-do" else "$todoLeft left"
+                val note = if (todoLeft == 0) word("To-do") else "$todoLeft ${word("left")}"
                 c.drawText(note, islandW / 2f, islandH / 2f + 5f, text)
             }
             NativeCore.STATUS -> {
                 inkPaint(13f, 600)
                 text.textAlign = Paint.Align.CENTER
-                c.drawText(if (plugged) "Charging" else "$battery%", islandW / 2f, islandH / 2f + 5f, text)
+                c.drawText(if (plugged) word("Charging") else "$battery%", islandW / 2f, islandH / 2f + 5f, text)
             }
+            NativeCore.NOTICE -> {
+                inkPaint(13f, 600)
+                text.textAlign = Paint.Align.CENTER
+                c.drawText(ellipsize(noticeTitle.ifEmpty { noticeApp }, islandW - 24f), islandW / 2f, islandH / 2f + 5f, text)
+            }
+            NativeCore.CALENDAR -> {
+                inkPaint(13.5f, 600)
+                text.textAlign = Paint.Align.CENTER
+                c.drawText(dateText.ifEmpty { "$calToday" }, islandW / 2f, islandH / 2f + 5f, text)
+            }
+            NativeCore.CLIPS -> compactWord(c, word("Clipboard"))
+            NativeCore.LAUNCHER -> compactWord(c, word("Apps"))
+            NativeCore.SHELF -> compactWord(c, word("Shelf"))
+            NativeCore.PET -> compactWord(c, petName.ifEmpty { word("Choose a pet") })
+            NativeCore.MENU -> compactWord(c, word("Settings"))
             else -> drawIdle(c)
         }
+    }
+
+    private fun compactWord(c: Canvas, value: String) {
+        inkPaint(13.5f, 600)
+        text.textAlign = Paint.Align.CENTER
+        c.drawText(ellipsize(value, islandW - 24f), islandW / 2f, islandH / 2f + 5f, text)
     }
 
     private fun drawCard(c: Canvas) {
@@ -287,6 +368,11 @@ class IslandView(context: Context) : View(context) {
             NativeCore.NOTICE -> drawNotice(c)
             NativeCore.STATUS -> drawStatus(c)
             NativeCore.MENU -> drawMenu(c)
+            NativeCore.CALENDAR -> drawCalendar(c)
+            NativeCore.CLIPS -> drawClips(c)
+            NativeCore.LAUNCHER -> drawLauncher(c)
+            NativeCore.SHELF -> drawShelf(c)
+            NativeCore.PET -> drawPetCard(c)
         }
     }
 
@@ -299,7 +385,7 @@ class IslandView(context: Context) : View(context) {
         val headerX = pad + cover + 14f
         inkPaint(16f, 620)
         text.textAlign = Paint.Align.LEFT
-        c.drawText(ellipsize(title.ifEmpty { "Nothing playing" }, islandW - headerX - pad - 34f), headerX, 26f + 16f, text)
+        c.drawText(ellipsize(title.ifEmpty { word("Nothing playing") }, islandW - headerX - pad - 34f), headerX, 26f + 16f, text)
         inkPaint(13.5f, 450)
         text.alpha = 160
         c.drawText(ellipsize(artist, islandW - headerX - pad - 34f), headerX, 26f + 34f, text)
@@ -318,13 +404,14 @@ class IslandView(context: Context) : View(context) {
         drawSkip(c, mid - 86f, 144f, back = true)
         drawToggle(c, mid, 144f, playing)
         drawSkip(c, mid + 86f, 144f, back = false)
-        drawSpeaker(c, pad + 10f, 184f)
+        Glyphs.draw(c, Glyphs.SPEAKER, pad + 10f, 184f + 3f, 18f, ink)
         drawSlider(c, pad + 34f, 184f, islandW - pad * 2f - 76f, volume)
-        drawNote(c, pad + 10f, 222f + 20f)
+        Glyphs.draw(c, Glyphs.NOTE, pad + 10f, 222f + 20f, 16f, ink, 160)
         inkPaint(12.5f, 550)
         text.alpha = 140
         text.textAlign = Paint.Align.LEFT
-        c.drawText(player.ifEmpty { "Music" }, pad + 26f, 222f + 25f, text)
+        c.drawText(player.ifEmpty { word("Music") }, pad + 26f, 222f + 25f, text)
+        Glyphs.draw(c, Glyphs.MIXER, islandW - pad - 11f, 222f + 20f, 18f, ink, 200)
     }
 
     private fun drawFocus(c: Canvas) {
@@ -332,7 +419,7 @@ class IslandView(context: Context) : View(context) {
         inkPaint(14f, 600)
         text.color = tint
         text.textAlign = Paint.Align.LEFT
-        c.drawText(if (focusRest) "Break" else "Focus", 22f, 16f + 14f, text)
+        c.drawText(if (focusRest) word("Break") else word("Focus"), 22f, 16f + 14f, text)
         inkPaint(34f, 600)
         c.drawText(clock(focusLeft), 22f, 34f + 32f, text)
         val y = 46f
@@ -344,30 +431,27 @@ class IslandView(context: Context) : View(context) {
         c.drawCircle(play, y, 21f, soft)
         drawToggle(c, play, y, focusRun)
         drawSkip(c, skip, y, back = false)
-        inkPaint(18f, 500)
-        text.alpha = if (focusLive) 220 else 64
-        text.textAlign = Paint.Align.CENTER
-        c.drawText("✕", stop, y + 6f, text)
+        Glyphs.draw(c, Glyphs.CROSS, stop, y, 16f, ink, if (focusLive) 220 else 64)
     }
 
     private fun drawTodo(c: Canvas) {
         inkPaint(14f, 650)
         text.textAlign = Paint.Align.LEFT
-        c.drawText("To-do", 22f, 14f + 14f, text)
+        c.drawText(word("To-do"), 22f, 14f + 14f, text)
         inkPaint(12.5f, 560)
         text.alpha = 140
         text.textAlign = Paint.Align.RIGHT
         val note = when {
-            todoLeft == 0 && todo.isNotEmpty() -> "All done"
+            todoLeft == 0 && todo.isNotEmpty() -> word("All done")
             todoLeft == 0 -> ""
-            else -> "$todoLeft left"
+            else -> "$todoLeft ${word("left")}"
         }
         c.drawText(note, islandW - 22f, 14f + 14f, text)
         if (todo.isEmpty()) {
             inkPaint(13.5f, 500)
             text.alpha = 115
             text.textAlign = Paint.Align.LEFT
-            c.drawText("Nothing for today", 22f, 42f + 20f, text)
+            c.drawText(word("Nothing for today"), 22f, 42f + 20f, text)
         }
         todo.take(5).forEachIndexed { i, (name, done) ->
             val y = 42f + (i + 0.5f) * 32f
@@ -391,7 +475,7 @@ class IslandView(context: Context) : View(context) {
         inkPaint(13.5f, 500)
         text.alpha = if (draft.isEmpty()) 110 else 255
         text.textAlign = Paint.Align.LEFT
-        c.drawText(if (draft.isEmpty()) "Add a task" else draft, 34f, field + 23f, text)
+        c.drawText(if (draft.isEmpty()) word("Add a task") else draft, 34f, field + 23f, text)
     }
 
     private fun drawNotice(c: Canvas) {
@@ -447,10 +531,10 @@ class IslandView(context: Context) : View(context) {
         }
         inkPaint(17f, 680)
         text.textAlign = Paint.Align.LEFT
-        c.drawText(if (sub) "Look" else "Quick settings", if (sub) 44f else 22f, 15f + 18f, text)
+        c.drawText(if (sub) word("Look") else word("Quick settings"), if (sub) 44f else 22f, 15f + 18f, text)
         menuRows().forEachIndexed { i, row ->
             val y = 50f + i * 42f
-            val quit = row == "Quit"
+            val quit = row == word("Quit")
             inkPaint(15f, 550)
             if (quit) text.color = 0xFFFF453A.toInt()
             if (menuPage == 1 && i == themeIndex) text.alpha = 255 else if (menuPage == 1) text.alpha = 180
@@ -464,10 +548,174 @@ class IslandView(context: Context) : View(context) {
         val cy = 14f
         soft.color = 0xE61C1C1E.toInt()
         c.drawCircle(cx, cy, 14f, soft)
-        inkPaint(13f, 600)
-        text.color = 0xFFFFFFFF.toInt()
+        Glyphs.draw(c, Glyphs.GEAR, cx, cy, 16f, 0xFFFFFFFF.toInt())
+    }
+
+    private fun drawCalendar(c: Canvas) {
+        val months = arrayOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+        inkPaint(16f, 650)
+        text.textAlign = Paint.Align.LEFT
+        c.drawText("${months[calMonth]} $calYear", 22f, 30f, text)
+        Glyphs.draw(c, Glyphs.BACK, islandW - 62f, 24f, 18f, ink, 180)
+        Glyphs.draw(c, Glyphs.MORE, islandW - 32f, 24f, 18f, ink, 180)
+        val days = arrayOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+        val cell = (islandW - 44f) / 7f
+        days.forEachIndexed { i, name ->
+            inkPaint(11.5f, 600)
+            text.alpha = 128
+            text.textAlign = Paint.Align.CENTER
+            c.drawText(name, 22f + cell * i + cell / 2f, 56f, text)
+        }
+        val first = java.util.Calendar.getInstance().apply { set(calYear, calMonth, 1) }.get(java.util.Calendar.DAY_OF_WEEK) - 1
+        val count = java.util.Calendar.getInstance().apply { set(calYear, calMonth, 1) }.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+        val today = java.util.Calendar.getInstance()
+        for (i in 0 until 42) {
+            val day = i - first + 1
+            if (day !in 1..count) continue
+            val x = 22f + cell * (i % 7) + cell / 2f
+            val y = 65f + 29f * (i / 7) + 18f
+            val isToday = today.get(java.util.Calendar.YEAR) == calYear && today.get(java.util.Calendar.MONTH) == calMonth && today.get(java.util.Calendar.DAY_OF_MONTH) == day
+            if (isToday) {
+                soft.color = 0xFFFF453A.toInt()
+                c.drawCircle(x, y - 5f, 13f, soft)
+            }
+            inkPaint(13f, if (isToday) 700 else 520)
+            text.textAlign = Paint.Align.CENTER
+            c.drawText("$day", x, y, text)
+            if (calMarks.contains(day)) {
+                soft.color = ink
+                c.drawCircle(x, y + 8f, 1.8f, soft)
+            }
+        }
+        if (upcoming.isNotEmpty()) {
+            inkPaint(12f, 500)
+            text.alpha = 170
+            text.textAlign = Paint.Align.LEFT
+            c.drawText(ellipsize(upcoming, islandW - 44f), 22f, 65f + 29f * 6f + 16f, text)
+        }
+    }
+
+    private fun drawClips(c: Canvas) {
+        inkPaint(14f, 650)
+        text.textAlign = Paint.Align.LEFT
+        c.drawText(word("Clipboard"), 22f, 28f, text)
+        if (clips.isEmpty()) {
+            inkPaint(13.5f, 500)
+            text.alpha = 115
+            c.drawText(word("Nothing copied yet"), 22f, 62f, text)
+        }
+        clips.take(5).forEachIndexed { i, textValue ->
+            Glyphs.draw(c, Glyphs.NOTE, 22f + 13f, 42f + i * 36f + 18f, 16f, ink, 180)
+            inkPaint(14f, 500)
+            text.textAlign = Paint.Align.LEFT
+            c.drawText(ellipsize(textValue, islandW - 80f), 22f + 36f, 42f + i * 36f + 22f, text)
+        }
+        drawFind(c, 42f + 5f * 36f + 8f, word("Find a clip"))
+    }
+
+    private fun drawLauncher(c: Canvas) {
+        inkPaint(16f, 650)
+        text.textAlign = Paint.Align.LEFT
+        c.drawText(word("Apps"), 22f, 30f, text)
+        val cols = 5
+        val tileW = (islandW - 40f) / cols
+        apps.take(10).forEachIndexed { i, app ->
+            val x = 20f + (i % cols) * tileW
+            val y = 44f + (i / cols) * 92f
+            val mid = x + tileW / 2f
+            if (app.icon != null) {
+                rect.set(mid - 24f, y + 13f, mid + 24f, y + 61f)
+                c.drawBitmap(app.icon, null, rect, fillPaint)
+            } else {
+                soft.color = ink
+                soft.alpha = 30
+                c.drawRoundRect(RectF(mid - 24f, y + 13f, mid + 24f, y + 61f), 11f, 11f, soft)
+            }
+            inkPaint(11f, 520)
+            text.alpha = 217
+            text.textAlign = Paint.Align.CENTER
+            c.drawText(ellipsize(app.name, tileW - 14f), mid, y + 80f, text)
+            if (app.pinned) Glyphs.draw(c, Glyphs.PIN, x + tileW - 14f, y + 14f, 13f, 0xFF63B3FF.toInt())
+        }
+        drawFind(c, 44f + 2f * 92f + 10f, word("Find an app"))
+    }
+
+    private fun drawFind(c: Canvas, y: Float, hint: String) {
+        soft.color = ink
+        soft.alpha = 28
+        rect.set(22f, y, islandW - 22f, y + 36f)
+        c.drawRoundRect(rect, 10f, 10f, soft)
+        Glyphs.draw(c, Glyphs.SEARCH, 38f, y + 18f, 16f, ink, 160)
+        inkPaint(13.5f, 500)
+        text.alpha = if (query.isEmpty()) 110 else 255
+        text.textAlign = Paint.Align.LEFT
+        c.drawText(if (query.isEmpty()) hint else query, 52f, y + 23f, text)
+    }
+
+    private fun drawShelf(c: Canvas) {
+        inkPaint(16f, 650)
+        text.textAlign = Paint.Align.LEFT
+        c.drawText(word("Shelf"), 22f, 30f, text)
+        if (shelf.isEmpty()) {
+            inkPaint(13.5f, 500)
+            text.alpha = 115
+            c.drawText(word("Share a file or link to Skylight"), 22f, 70f, text)
+        }
+        shelf.take(10).forEachIndexed { i, item ->
+            val cols = 5
+            val tileW = (islandW - 40f) / cols
+            val x = 20f + (i % cols) * tileW
+            val y = 44f + (i / cols) * 92f
+            soft.color = ink
+            soft.alpha = 28
+            c.drawRoundRect(RectF(x + 8f, y + 10f, x + tileW - 8f, y + 58f), 11f, 11f, soft)
+            inkPaint(11f, 520)
+            text.textAlign = Paint.Align.CENTER
+            c.drawText(ellipsize(item, tileW - 14f), x + tileW / 2f, y + 80f, text)
+        }
+    }
+
+    private fun drawPetCard(c: Canvas) {
+        inkPaint(16f, 650)
+        text.textAlign = Paint.Align.LEFT
+        c.drawText(if (petName.isEmpty()) word("Choose a pet") else petName, 22f, 30f, text)
+        if (petName.isNotEmpty()) Pet.draw(c, petName, islandW / 2f, 74f, 3.2f, petFrame)
+        inkPaint(12.5f, 500)
+        text.alpha = 150
         text.textAlign = Paint.Align.CENTER
-        c.drawText("⚙", cx, cy + 5f, text)
+        c.drawText(word("Tap to choose another"), islandW / 2f, 108f, text)
+    }
+
+    private fun calendarTap(x: Float, y: Float): String? {
+        if (y < 40f && x > islandW - 74f && x < islandW - 48f) return "cal-prev"
+        if (y < 40f && x > islandW - 44f) return "cal-next"
+        return null
+    }
+
+    private fun clipsTap(y: Float): String? {
+        val row = ((y - 42f) / 36f).toInt()
+        return if (row in clips.indices) "clip:$row" else null
+    }
+
+    private fun launcherTap(x: Float, y: Float): String? {
+        if (y < 44f) return null
+        val cols = 5
+        val tileW = (islandW - 40f) / cols
+        val col = ((x - 20f) / tileW).toInt()
+        val row = ((y - 44f) / 92f).toInt()
+        val at = row * cols + col
+        if (at !in apps.indices) return null
+        return if (x > 20f + col * tileW + tileW - 22f && y < 44f + row * 92f + 28f) "pin:$at" else "app:$at"
+    }
+
+    private fun shelfTap(x: Float, y: Float): String? {
+        if (y < 44f) return null
+        val cols = 5
+        val tileW = (islandW - 40f) / cols
+        val col = ((x - 20f) / tileW).toInt()
+        val row = ((y - 44f) / 92f).toInt()
+        val at = row * cols + col
+        return if (at in shelf.indices) "shelf:$at" else null
     }
 
     private fun drawBubble(c: Canvas) {
@@ -517,6 +765,11 @@ class IslandView(context: Context) : View(context) {
             NativeCore.TODO -> todoTap(dx, dy)
             NativeCore.MENU -> menuTap(dx, dy)
             NativeCore.NOTICE -> "open-notice"
+            NativeCore.CALENDAR -> calendarTap(dx, dy)
+            NativeCore.CLIPS -> if (dy >= 42f + 5f * 36f + 8f) "find" else clipsTap(dy)
+            NativeCore.LAUNCHER -> if (dy >= 44f + 2f * 92f + 10f) "find" else launcherTap(dx, dy)
+            NativeCore.SHELF -> shelfTap(dx, dy)
+            NativeCore.PET -> "pet-next"
             else -> null
         }
     }
@@ -592,38 +845,18 @@ class IslandView(context: Context) : View(context) {
         soft.alpha = 40
         c.drawRoundRect(RectF(x, y, x + w, y + 6f), 3f, 3f, soft)
         soft.alpha = 230
-        c.drawRoundRect(RectF(x, y, x + w * part.coerceIn(0f, 1f), y + 6f), 3f, 3f, soft)
+        val filled = w * part.coerceIn(0f, 1f)
+        c.drawRoundRect(RectF(x, y, x + filled, y + 6f), 3f, 3f, soft)
+        soft.alpha = 255
+        c.drawCircle(x + filled, y + 3f, 6.5f, soft)
     }
 
     private fun drawToggle(c: Canvas, x: Float, y: Float, pause: Boolean) {
-        soft.color = ink
-        soft.alpha = 255
-        if (pause) {
-            c.drawRoundRect(RectF(x - 7f, y - 9f, x - 2.5f, y + 9f), 1.2f, 1.2f, soft)
-            c.drawRoundRect(RectF(x + 2.5f, y - 9f, x + 7f, y + 9f), 1.2f, 1.2f, soft)
-        } else {
-            path.reset()
-            path.moveTo(x - 6f, y - 9f)
-            path.lineTo(x + 9f, y)
-            path.lineTo(x - 6f, y + 9f)
-            path.close()
-            c.drawPath(path, soft)
-        }
+        Glyphs.draw(c, if (pause) Glyphs.PAUSE else Glyphs.PLAY, x, y, 28f, ink)
     }
 
     private fun drawSkip(c: Canvas, x: Float, y: Float, back: Boolean) {
-        soft.color = ink
-        soft.alpha = 230
-        val dir = if (back) -1f else 1f
-        for (i in 0..1) {
-            val ox = x + dir * (i * 8f - 4f)
-            path.reset()
-            path.moveTo(ox - dir * 5f, y - 7f)
-            path.lineTo(ox + dir * 5f, y)
-            path.lineTo(ox - dir * 5f, y + 7f)
-            path.close()
-            c.drawPath(path, soft)
-        }
+        Glyphs.draw(c, if (back) Glyphs.PREV else Glyphs.NEXT, x, y, 26f, ink)
     }
 
     private fun drawSpeaker(c: Canvas, x: Float, y: Float) {
@@ -644,12 +877,7 @@ class IslandView(context: Context) : View(context) {
         linePaint.alpha = if (done) 255 else 140
         linePaint.strokeWidth = 1.6f
         c.drawCircle(x, y, 8f, linePaint)
-        if (done) {
-            inkPaint(11f, 700)
-            text.color = 0xFF30D158.toInt()
-            text.textAlign = Paint.Align.CENTER
-            c.drawText("✓", x, y + 4f, text)
-        }
+        if (done) Glyphs.draw(c, Glyphs.CHECK, x, y, 12f, 0xFF30D158.toInt())
     }
 
     private fun drawRing(c: Canvas, x: Float, y: Float, r: Float, pen: Float, part: Float, tint: Int) {

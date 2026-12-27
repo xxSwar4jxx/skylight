@@ -50,6 +50,7 @@ The island asks only when it needs to:
 | A quiet notice that Skylight is on | When the island starts, on Android 13 and later | The island still runs; Android may hide the notice |
 | Notification access | When you use music or notifications | Those two cards stay empty. Focus, to-do, battery and themes still work |
 | Nearby devices / Bluetooth | When you turn Bluetooth alerts on | Battery alerts still work |
+| Calendar | When you open the calendar card | The month still shows, without event dots |
 | Install updates | When you tap **Update** | The island keeps working. You can still install a newer APK by hand |
 
 Nothing is asked at install beyond what Android itself requires to put the APK on the phone. Checking for an update uses the network, and only after you ask.
@@ -65,6 +66,12 @@ Nothing is asked at install beyond what Android itself requires to put the APK o
 - Battery and charger alerts
 - Bluetooth connect and disconnect, once allowed
 - Focus timer and to-do
+- Calendar month, with event dots and the next event once calendar access is allowed
+- Clipboard history of what you copy while the island can see it
+- App launcher with pinning
+- Shelf for files and links shared to Skylight
+- A pixel pet on the bar
+- Settings for themes, colours, extras, album-cover tint, island or notch, language and pet
 - Rest while the screen is off
 - A check for a newer signed APK, only when you ask
 
@@ -74,16 +81,15 @@ The drawing is the island itself, not Android's usual buttons: the same pill hei
 
 These stay on the desktop for now:
 
-- AI tools, usage and replies
+- AI tools, usage and replies, and pairing with a PC
 - Calls and voice chat
 - Volume for each app
 - Synced lyrics
 - The `sky` command, builds and tests
 - Desktop plugins
-- The settings window, sliders and your own background picture
 - Live glass blur of the apps behind the island. Glass themes use the same tint, without a live blur
-- Pairing with a PC, as in #33
-- A pet. The desktop app has no pet card either
+- Drag and drop from other windows onto the island. On Android, share a file or link to Skylight instead
+- Reading the clipboard while another app is in front, which Android limits
 
 macOS already leaves notifications out. Android can show them, but only after notification access.
 
@@ -112,7 +118,7 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 export ANDROID_HOME="$HOME/android-sdk"
 ./scripts/android-natives.sh
 cd android
-gradle assembleDebug
+./gradlew assembleRelease
 ```
 
 The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`.
@@ -127,7 +133,7 @@ export SKYLIGHT_KEYSTORE_PROPS="$HOME/skylight-signing/keystore.properties"
 # export SKYLIGHT_KEY_ALIAS=skylight
 # export SKYLIGHT_KEY_PASSWORD=...
 cd android
-gradle assembleRelease
+./gradlew assembleRelease
 ```
 
 `android/keystore.properties` is read if it is there, and is ignored by git. The signed APK is `android/app/build/outputs/apk/release/app-release.apk`. Check it with `apksigner verify --print-certs`.

@@ -12,6 +12,8 @@ pub enum Need {
     Listener,
     /// Names of devices that come and go. Asked when Bluetooth alerts are used.
     Bluetooth,
+    /// Events on the calendar card. Asked when that card is opened.
+    Calendar,
 }
 
 impl Need {
@@ -21,6 +23,7 @@ impl Need {
             Self::Foreground => 1,
             Self::Listener => 2,
             Self::Bluetooth => 3,
+            Self::Calendar => 4,
         }
     }
 }
@@ -30,13 +33,17 @@ pub fn need(kind: Kind) -> Option<Need> {
     match kind {
         Kind::Music | Kind::Notice => Some(Need::Listener),
         Kind::Status => Some(Need::Bluetooth),
-        Kind::Focus | Kind::Todo | Kind::Menu => None,
+        Kind::Calendar => Some(Need::Calendar),
+        Kind::Focus | Kind::Todo | Kind::Menu | Kind::Clips | Kind::Launcher | Kind::Shelf | Kind::Pet => None,
     }
 }
 
 /// Cards that ship in the first Android island.
 pub fn initial() -> &'static [Kind] {
-    &[Kind::Music, Kind::Notice, Kind::Status, Kind::Focus, Kind::Todo]
+    &[
+        Kind::Music, Kind::Notice, Kind::Status, Kind::Focus, Kind::Todo,
+        Kind::Calendar, Kind::Clips, Kind::Launcher, Kind::Shelf, Kind::Pet,
+    ]
 }
 
 #[cfg(test)]
@@ -49,6 +56,6 @@ mod tests {
         assert_eq!(need(Kind::Todo), None);
         assert_eq!(need(Kind::Music), Some(Need::Listener));
         assert_eq!(need(Kind::Notice), Some(Need::Listener));
-        assert_eq!(initial().len(), 5);
+        assert_eq!(initial().len(), 10);
     }
 }

@@ -20,7 +20,11 @@ build_one() {
   local abi="$1" target="$2" clang="$3"
   export "CARGO_TARGET_$(echo "$target" | tr 'a-z-' 'A-Z_')_LINKER=$prebuilt/${clang}${api}-clang"
   export AR="$prebuilt/llvm-ar"
-  cargo build -p skylight-core --release --target "$target" --locked
+  if command -v rustup >/dev/null 2>&1; then
+    rustup run stable cargo build -p skylight-core --release --target "$target" --locked
+  else
+    cargo build -p skylight-core --release --target "$target" --locked
+  fi
   mkdir -p "$out/$abi"
   cp "$root/target/$target/release/libskylight_core.so" "$out/$abi/"
 }

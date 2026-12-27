@@ -13,10 +13,23 @@ pub enum Kind {
     Todo,
     /// Quick settings.
     Menu,
+    /// The month.
+    Calendar,
+    /// What was copied lately.
+    Clips,
+    /// Installed apps, to start one.
+    Launcher,
+    /// Files, links and texts put down for a moment.
+    Shelf,
+    /// The pet on the bar. Only as an alert, or when chosen.
+    Pet,
 }
 
 impl Kind {
-    pub const ALL: [Self; 6] = [Self::Music, Self::Notice, Self::Status, Self::Focus, Self::Todo, Self::Menu];
+    pub const ALL: [Self; 11] = [
+        Self::Music, Self::Notice, Self::Status, Self::Focus, Self::Todo, Self::Menu,
+        Self::Calendar, Self::Clips, Self::Launcher, Self::Shelf, Self::Pet,
+    ];
 
     pub fn from_i(n: i32) -> Option<Self> {
         Self::ALL.get(n as usize).copied()
@@ -34,6 +47,11 @@ impl Kind {
             Self::Focus => "Focus",
             Self::Todo => "To-do",
             Self::Menu => "Settings",
+            Self::Calendar => "Calendar",
+            Self::Clips => "Clipboard",
+            Self::Launcher => "Apps",
+            Self::Shelf => "Shelf",
+            Self::Pet => "Pet",
         }
     }
 }

@@ -37,6 +37,7 @@ class MainActivity : Activity() {
         }
         column.addView(label("Skylight", 28f, 0xFFFFFFFF.toInt()))
         column.addView(label("The island for the top of your phone.", 15f, 0xFFB0B4BE.toInt()))
+        column.addView(button("Settings") { startActivity(Intent(this, SettingsActivity::class.java)) })
         status = label("", 14f, 0xFFD0D4DC.toInt())
         column.addView(status)
         column.addView(button("Allow the island over other apps") { askOverlay() })
@@ -50,9 +51,11 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this)
         scroll.addView(column)
         setContentView(scroll)
+        takeShare(intent)
         when (intent?.getStringExtra("ask")) {
             "bluetooth" -> askBluetooth()
             "update" -> checkUpdates()
+            "calendar" -> askCalendar()
         }
     }
 
@@ -64,6 +67,9 @@ class MainActivity : Activity() {
     private fun button(text: String, click: () -> Unit) = Button(this).apply {
         this.text = text
         gravity = Gravity.CENTER
+        setTextColor(0xFFFFFFFF.toInt())
+        setBackgroundColor(0xFF1C1C1E.toInt())
+        typeface = try { Typeface.createFromAsset(assets, "fonts/ui.ttf") } catch (_: Exception) { Typeface.SANS_SERIF }
         setOnClickListener { click() }
         val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         params.topMargin = 16
@@ -94,6 +100,19 @@ class MainActivity : Activity() {
         }
         IslandService.start(this)
         refresh()
+    }
+
+    private fun takeShare(intent: Intent?) {
+        val text = intent?.getStringExtra(Intent.EXTRA_TEXT) ?: intent?.dataString ?: return
+        val prefs = getSharedPreferences("skylight", MODE_PRIVATE)
+        val old = prefs.getString("shelf", "") ?: ""
+        prefs.edit().putString("shelf", (listOf(text) + old.lines().filter { it.isNotBlank() }).take(10).joinToString("\n")).apply()
+    }
+
+    private fun askCalendar() {
+        if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 4)
+        }
     }
 
     private fun askBluetooth() {

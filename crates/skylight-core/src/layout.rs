@@ -39,7 +39,7 @@ pub struct Frame {
 /// Compact width of the card on the pill, as on the desktop.
 pub fn compact_width(kind: Option<crate::state::Kind>) -> f32 {
     match kind {
-        Some(crate::state::Kind::Notice) | None => IDLE,
+        Some(crate::state::Kind::Notice) | Some(crate::state::Kind::Shelf) | None => IDLE,
         Some(crate::state::Kind::Status) => 168.0,
         _ => COMPACT,
     }

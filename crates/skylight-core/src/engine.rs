@@ -68,6 +68,11 @@ impl Engine {
         self.state.set_ready(Kind::Music, self.music_on);
         self.state.set_ready(Kind::Notice, self.notices_on);
         self.state.set_ready(Kind::Status, true);
+        self.state.set_ready(Kind::Calendar, true);
+        self.state.set_ready(Kind::Clips, true);
+        self.state.set_ready(Kind::Launcher, true);
+        self.state.set_ready(Kind::Shelf, true);
+        self.state.set_ready(Kind::Pet, true);
         self.state.set_live(Kind::Focus, self.focus.live());
         self.state.set_live(Kind::Todo, self.todo_card && self.todo.left() > 0);
     }

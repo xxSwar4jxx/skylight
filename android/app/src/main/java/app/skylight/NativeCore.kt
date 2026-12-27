@@ -72,4 +72,9 @@ object NativeCore {
     const val FOCUS = 3
     const val TODO = 4
     const val MENU = 5
+    const val CALENDAR = 6
+    const val CLIPS = 7
+    const val LAUNCHER = 8
+    const val SHELF = 9
+    const val PET = 10
 }
