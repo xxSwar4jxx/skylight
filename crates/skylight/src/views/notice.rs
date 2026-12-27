@@ -2,6 +2,7 @@
 
 use super::parts::tinted;
 use super::{left, Activity, Column, Form, Pointer, EXPANDED_WIDTH as W, PILL};
+use crate::i18n::{fill, tr};
 use crate::launch;
 use crate::render::icons;
 use crate::render::text::{style, Align};
@@ -69,7 +70,7 @@ impl Notice {
             c.text.draw(c.dc, &d.title, title, (TEXT_X, top, text_w - more, 22.0), &c.white(1.0)?)?;
             if count > 1 {
                 let area = (width - PAD - more, top, more, 22.0);
-                c.text.draw(c.dc, &format!("{count} new"), style(13.0, 560.0, Align::Right), area, &c.white(0.5)?)?;
+                c.text.draw(c.dc, &fill(tr("{count} new"), &[("count", &count)]), style(13.0, 560.0, Align::Right), area, &c.white(0.5)?)?;
             }
             let area = (TEXT_X, top + 22.0, text_w, lines as f32 * LINE);
             if lines > 0 { c.text.wrap(c.dc, &d.body, body, area, &c.white(0.65)?) } else { Ok(()) }
@@ -82,6 +83,10 @@ impl Notice {
 }
 
 impl Activity for Notice {
+    fn repaint(&mut self, ui: &Ui) -> Result<()> {
+        self.draw(ui)
+    }
+
     fn size(&self, form: Form) -> (f32, f32) {
         if form == Form::Expanded { (self.wide_card, self.height()) } else { (126.0, PILL) }
     }

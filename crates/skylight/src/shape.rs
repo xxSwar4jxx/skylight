@@ -1,15 +1,18 @@
 //! The island's body, morphed by compositor springs, and what it is made of.
 
 use crate::island::pull::Bend;
+#[cfg(windows)]
+use crate::lens;
 use crate::render::{blur, path};
 use crate::angel::Angel;
 use crate::ribbon::Ribbon;
 use crate::snow::Snow;
 use crate::tree::Tree;
 use crate::theme::{rgb, Back, Corner, Theme};
-use crate::ui::Ui;
+use crate::ui::{ms, Ui};
 use crate::views::parts::color;
 use crate::views::{EXPANDED_WIDTH, PILL};
+use std::cell::Cell;
 use windows::core::{Interface, Result, HSTRING};
 use windows::Foundation::Numerics::{Vector2, Vector3};
 use windows::UI::Composition::*;
@@ -30,6 +33,11 @@ const CUT: f32 = 0.586;
 /// How strong the light from above is, from top to bottom, and beside a notch.
 const LIGHT: [(f32, f32); 3] = [(0.0, 0.34), (0.45, 0.07), (1.0, 0.0)];
 const BESIDE: f32 = 0.32;
+/// Light on the edge of glass from above on the left, and what comes out on the
+/// other side: places from corner to corner, and how strong it is there.
+pub const GLINT: [(f32, f32); 5] = [(0.0, 1.0), (0.22, 0.38), (0.5, 0.12), (0.8, 0.22), (1.0, 0.62)];
+/// How long an outline and light colour fade takes when the song changes.
+const LINE_FADE_MS: u64 = 400;
 
 pub struct Shape {
     /// Size at rest, which the springs move.
@@ -45,30 +53,36 @@ pub struct Shape {
     hold: ContainerVisual,
     corner: Corner,
     paint: Option<Paint>,
-    layer: LayerVisual,
-    haze: CompositionEffectBrush,
     /// Children here are clipped to the outline.
     pub content: ContainerVisual,
+    /// The same for what stays put when the views slide.
+    pub lodge: ContainerVisual,
     /// Pill-sized box that stays centred on the shape as it slides.
     pub pinned: ContainerVisual,
-    /// How far the content sits below its usual place.
+    /// How far the content sits below its usual place, and to the side of it.
     low: f32,
+    aside: f32,
     /// Corner radius of the theme, and the one in use.
     corners: (f32, f32),
     /// Height of the camera housing it hangs against, and whether it is black
     /// all over to match, as it is while closed.
     camera: Option<f32>,
     sealed: bool,
-    /// Size it was last asked to take, for the snow.
+    /// Size and middle it was last asked to take, for the snow and the glass.
     rest: (f32, f32),
+    center: f32,
+    /// What the edge of the glass was last drawn for.
+    #[cfg(windows)]
+    polished: Option<([u8; 3], lens::Body)>,
 }
 
 /// What lies under the colour, if anything does.
 #[derive(Clone, Copy)]
 pub enum Under<'a> {
     Nothing,
-    /// The screen behind the island. Windows has a brush for this, but it
-    /// stays black on some computers and its blur cannot be changed.
+    /// The screen behind the island, which on Windows is blurred already. It has
+    /// a brush for this, but that stays black on some computers and its blur
+    /// cannot be changed.
     Screen(&'a CompositionSurfaceBrush),
     /// And its height for a width of 1.
     Picture(&'a CompositionSurfaceBrush, f32),
@@ -82,8 +96,14 @@ struct Paint {
     /// These show the screen behind the island.
     screens: Vec<SpriteVisual>,
     tints: Vec<CompositionColorBrush>,
-    /// Blurs the picture or what is behind the glass.
-    behind: Option<CompositionEffectBrush>,
+    /// The picture or what is behind the glass, and what blurs it.
+    behind: Option<CompositionBrush>,
+    haze: Option<CompositionEffectBrush>,
+    /// The curve along the edge of glass, and the picture of it.
+    #[cfg(windows)]
+    rim: Option<(CompositionNineGridBrush, CompositionSurfaceBrush)>,
+    /// Light on the edge of glass, and how strong it is.
+    glint: Vec<(CompositionColorGradientStop, f32)>,
     /// Outline from top to bottom, and the light from above.
     edge: [CompositionColorGradientStop; 2],
     /// The same around cut corners, where it is as strong all over, except
@@ -106,10 +126,32 @@ struct Paint {
     tree: Option<Tree>,
     ribbon: Option<Ribbon>,
     angel: Option<Angel>,
+    /// Last applied outline parameters so unchanged refreshes do not restart an
+    /// in-flight colour transition.
+    line_state: Cell<Option<LineState>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LineState {
+    line: [u8; 3],
+    tint: [u8; 3],
+    edge: u32,
+    shine: u32,
+    cover: u32,
+    apple: bool,
 }
 
 /// Size of a corner. In a low body it is half the height.
 const ROUND: &str = "Min((b.Size.Y - p.up) / 2, p.round)";
+
+/// Whether the glass is Apple's own, which darkens what is behind it and lights
+/// its rim by itself.
+pub fn apple_glass() -> bool {
+    #[cfg(target_os = "macos")]
+    return skylight_mac::host::liquid_glass();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
 
 /// How far inside the edge the middle of the outline is. The usual one is on it.
 fn inset(theme: &Theme) -> f32 {
@@ -120,10 +162,14 @@ fn inset(theme: &Theme) -> f32 {
 /// one, and the two others. None stays square.
 fn cuts(corner: Corner) -> Option<(Option<String>, Option<String>)> {
     let cut = || Some(format!("{ROUND} * {CUT}"));
+    let hex = || Some("Min((b.Size.Y - p.up) / 2, b.Size.X / 2)".to_owned());
     match corner {
         Corner::Round => None,
         Corner::Cut => Some((cut(), cut())),
         Corner::Slash => Some((cut(), None)),
+        Corner::Backslash => Some((None, cut())),
+        Corner::Sharp | Corner::Bracket => Some((None, None)),
+        Corner::Hex => Some((hex(), hex())),
     }
 }
 
@@ -153,22 +199,25 @@ impl Shape {
         let root = c.CreateContainerVisual()?;
         root.SetSize(ui.v2(canvas))?;
         let (skin, hold, frame) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?, c.CreateContainerVisual()?);
-        let layer = c.CreateLayerVisual()?;
-        let content: ContainerVisual = layer.cast()?;
+        let content = c.CreateContainerVisual()?;
         for (v, on) in [(&skin, &root), (&hold, &root), (&frame, &hold)] {
             v.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
             on.Children()?.InsertAtTop(v)?;
         }
         content.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         frame.Children()?.InsertAtTop(&content)?;
+        let lodge = c.CreateContainerVisual()?;
+        lodge.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
+        frame.Children()?.InsertAtTop(&lodge)?;
         frame.SetClip(&c.CreateGeometricClipWithGeometry(&body)?)?;
         let pinned = c.CreateContainerVisual()?;
         pinned.SetSize(ui.v2((PILL, PILL)))?;
         content.Children()?.InsertAtTop(&pinned)?;
-        let haze = ui.haze()?;
         let me = Self {
-            size: to, place, body, root, skin, frame, hold, corner: Corner::Round, paint: None, layer, haze, content, pinned,
-            low: 0.0, corners: (42.0, 42.0), camera: None, sealed: false, rest: size,
+            size: to, place, body, root, skin, frame, hold, corner: Corner::Round, paint: None, content, lodge, pinned,
+            low: 0.0, aside: 0.0, corners: (42.0, 42.0), camera: None, sealed: false, rest: size, center,
+            #[cfg(windows)]
+            polished: None,
         };
 
         // Everything follows the animated values every frame.
@@ -211,19 +260,17 @@ impl Shape {
         ui.spring_v2(&self.size, "to", ui.v2(size))
     }
 
-    pub fn slide(&self, ui: &Ui, center: f32) -> Result<()> {
+    pub fn slide(&mut self, ui: &Ui, center: f32) -> Result<()> {
+        self.center = center;
         ui.spring(&self.place, "x", center * ui.scale)
     }
 
     /// Follows the fingers. `ms` is how quickly.
     pub fn bend(&self, ui: &Ui, to: Bend, ms: u64) -> Result<()> {
-        if to.blur > 0.0 {
-            self.layer.SetEffect(&self.haze)?;
-        }
         ui.ease(&self.root, "Offset.X", to.shift * ui.scale, ms)?;
         ui.ease(&self.place, "wide", to.wide * ui.scale, ms)?;
         ui.ease(&self.place, "tall", to.tall * ui.scale, ms)?;
-        ui.ease(&self.haze.Properties()?, blur::AMOUNT, to.blur * ui.scale, ms)
+        ui.ease(&self.content, "Opacity", 1.0 - to.fade, ms)
     }
 
     /// Springs back from a pull. `speed` is what it had, in DIPs a second.
@@ -235,7 +282,22 @@ impl Shape {
         ui.spring_on(&self.root, "Offset.X", 0.0, speed * ui.scale)?;
         ui.spring(&self.place, "wide", 0.0)?;
         ui.spring(&self.place, "tall", 0.0)?;
-        ui.ease(&self.haze.Properties()?, blur::AMOUNT, 0.0, 240)
+        ui.ease(&self.content, "Opacity", 1.0, 240)
+    }
+
+    /// Gives a little below what lands in it, after `wait` milliseconds.
+    pub fn catch(&self, ui: &Ui, wait: u64) -> Result<()> {
+        if !ui.motion {
+            return Ok(());
+        }
+        let a = ui.c.CreateScalarKeyFrameAnimation()?;
+        for (at, by) in [(0.0, 0.0), (0.3, 5.0), (0.7, -1.0), (1.0, 0.0)] {
+            a.InsertKeyFrame(at, by * ui.scale)?;
+        }
+        a.SetDuration(ms(300))?;
+        a.SetDelayTime(ms(wait))?;
+        a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
+        self.place.StartAnimation(&HSTRING::from("tall"), &a)
     }
 
     /// Shakes the snow, if there is any.
@@ -256,13 +318,8 @@ impl Shape {
         // The snow goes along with the cards.
         self.jolt(ui, -way, 1.0)?;
         self.content.StopAnimation(&"Offset.X".into())?;
-        self.content.SetOffset(Vector3 { x: way * 54.0 * ui.scale, y: self.low * ui.scale, z: 0.0 })?;
-        ui.spring(&self.content, "Offset.X", 0.0)
-    }
-
-    /// Blurring the whole view costs a little even at zero, so end it.
-    pub fn rest(&self) -> Result<()> {
-        self.layer.SetEffect(None::<&CompositionEffectBrush>)
+        self.content.SetOffset(Vector3 { x: (self.aside + way * 54.0) * ui.scale, y: self.low * ui.scale, z: 0.0 })?;
+        ui.spring(&self.content, "Offset.X", self.aside * ui.scale)
     }
 
     /// Fades a body that hides behind another one, which glass would show.
@@ -277,6 +334,16 @@ impl Shape {
         }
         self.low = by;
         ui.spring(&self.content, "Offset.Y", by * ui.scale)
+    }
+
+    /// Moves the content to the side, by whole pixels so that text stays sharp.
+    pub fn shift(&mut self, ui: &Ui, by: f32) -> Result<()> {
+        let by = (by * ui.scale).round() / ui.scale;
+        if self.aside == by {
+            return Ok(());
+        }
+        self.aside = by;
+        ui.spring(&self.content, "Offset.X", by * ui.scale)
     }
 
     /// Moves the whole shape down.
@@ -295,7 +362,7 @@ impl Shape {
     }
 
     /// Takes on a look. Small changes happen in place, so sliders stay smooth.
-    pub fn dress(&mut self, ui: &Ui, theme: &Theme, notch: bool, under: Under) -> Result<()> {
+    pub fn dress(&mut self, ui: &Ui, theme: &Theme, fill: [u8; 3], notch: bool, under: Under) -> Result<()> {
         self.place.InsertScalar(&"up".into(), if notch { ABOVE * ui.scale } else { 0.0 })?;
         self.place.InsertScalar(&"round".into(), theme.round as f32 * ui.scale)?;
         self.corners = (theme.round as f32, theme.round as f32);
@@ -328,7 +395,16 @@ impl Shape {
             self.fall(ui)?;
         }
         match &self.paint {
-            Some(paint) => paint.tune(ui, theme),
+            Some(paint) => paint.tune(ui, theme, fill, false),
+            None => Ok(()),
+        }
+    }
+
+    /// Updates only the outline, light colour, and optional cover background tint
+    /// in place, optionally fading over when animations are enabled.
+    pub fn set_line(&self, ui: &Ui, theme: &Theme, fill: [u8; 3], animate: bool) -> Result<()> {
+        match &self.paint {
+            Some(paint) => paint.tune_line(ui, theme, fill, animate),
             None => Ok(()),
         }
     }
@@ -402,27 +478,45 @@ impl Shape {
         let (left, right) = ("p.x - b.Size.X / 2 + p.in", "p.x + b.Size.X / 2 - p.in");
         let (top, bottom) = ("p.in - p.up", "b.Size.Y - p.up - p.in");
         let at = |x: &str, y: &str| format!("Vector2({x}, {y})");
-        let mut lines = vec![
-            (at(right, &format!("{top} + {b}")), at(right, &format!("{bottom} - {a}"))),
-            (at(&format!("{right} - {a}"), bottom), at(&format!("{left} + {b}"), bottom)),
-            (at(left, &format!("{bottom} - {b}")), at(left, &format!("{top} + {a}"))),
-        ];
-        if one.is_some() {
-            lines.push((at(right, &format!("{bottom} - {a}")), at(&format!("{right} - {a}"), bottom)));
-        }
-        if other.is_some() {
-            lines.push((at(&format!("{left} + {b}"), bottom), at(left, &format!("{bottom} - {b}"))));
-        }
-        // The top of a notch is above the screen.
-        if !paint.notch {
-            lines.push((at(&format!("{left} + {a}"), top), at(&format!("{right} - {b}"), top)));
+        let lines = if self.corner == Corner::Bracket {
+            let arm = format!("Min(b.Size.X * 0.16, {})", 22.0 * ui.scale);
+            let mut segs = vec![
+                // Left vertical cap and bottom arm.
+                (at(left, top), at(left, bottom)),
+                (at(left, bottom), at(&format!("{left} + {arm}"), bottom)),
+                // Right vertical cap and bottom arm.
+                (at(right, top), at(right, bottom)),
+                (at(right, bottom), at(&format!("{right} - {arm}"), bottom)),
+            ];
+            if !paint.notch {
+                segs.push((at(left, top), at(&format!("{left} + {arm}"), top)));
+                segs.push((at(right, top), at(&format!("{right} - {arm}"), top)));
+            }
+            segs
+        } else {
+            let mut segs = vec![
+                (at(right, &format!("{top} + {b}")), at(right, &format!("{bottom} - {a}"))),
+                (at(&format!("{right} - {a}"), bottom), at(&format!("{left} + {b}"), bottom)),
+                (at(left, &format!("{bottom} - {b}")), at(left, &format!("{top} + {a}"))),
+            ];
             if one.is_some() {
-                lines.push((at(left, &format!("{top} + {a}")), at(&format!("{left} + {a}"), top)));
+                segs.push((at(right, &format!("{bottom} - {a}")), at(&format!("{right} - {a}"), bottom)));
             }
             if other.is_some() {
-                lines.push((at(&format!("{right} - {b}"), top), at(right, &format!("{top} + {b}"))));
+                segs.push((at(&format!("{left} + {b}"), bottom), at(left, &format!("{bottom} - {b}"))));
             }
-        }
+            // The top of a notch is above the screen.
+            if !paint.notch {
+                segs.push((at(&format!("{left} + {a}"), top), at(&format!("{right} - {b}"), top)));
+                if one.is_some() {
+                    segs.push((at(left, &format!("{top} + {a}")), at(&format!("{left} + {a}"), top)));
+                }
+                if other.is_some() {
+                    segs.push((at(&format!("{right} - {b}"), top), at(right, &format!("{top} + {b}"))));
+                }
+            }
+            segs
+        };
         for (from, to) in lines {
             let line = ui.c.CreateLineGeometry()?;
             self.follow(ui, &line, "Start", &from)?;
@@ -465,14 +559,20 @@ impl Shape {
 
     fn build(&self, ui: &Ui, back: Back, notch: bool, theme: &Theme, under: Under) -> Result<Paint> {
         let c = &ui.c;
-        let behind = match under {
-            Under::Nothing => None,
-            Under::Screen(image) | Under::Picture(image, _) => Some(blur::brush(&blur::backdrop(c)?, image)?),
+        let (behind, haze) = match under {
+            Under::Nothing => (None, None),
+            Under::Screen(image) if cfg!(windows) => (Some(image.cast()?), None),
+            Under::Screen(image) | Under::Picture(image, _) => {
+                let haze = blur::brush(&blur::backdrop(c)?, image)?;
+                (Some(haze.cast()?), Some(haze))
+            }
         };
         let stop = |at| c.CreateColorGradientStopWithOffsetAndColor(at, color(WHITE, 0.0));
         let mut paint = Paint {
-            back, notch, behind, corner: self.corner,
-            screens: vec![],
+            back, notch, behind, haze, corner: self.corner,
+            screens: vec![], glint: vec![],
+            #[cfg(windows)]
+            rim: None,
             tints: vec![], ears: vec![], shine: vec![], light: vec![], beside: vec![],
             wire: [stop(0.0)?, stop(1.0)?], strokes: vec![], curves: vec![],
             edge: [stop(0.0)?, stop(1.0)?],
@@ -481,7 +581,17 @@ impl Shape {
             tree: if theme.tree { Some(Tree::new(ui)?) } else { None },
             angel: if theme.angel { Some(Angel::new(ui, [theme.tint, theme.line])?) } else { None },
             ribbon: if theme.ribbon { Some(Ribbon::new(ui, notch, theme.line)?) } else { None },
+            line_state: Cell::new(None),
         };
+        // Cut corners have edges like cut glass, without a curve.
+        #[cfg(windows)]
+        if back == Back::Glass && self.corner == Corner::Round {
+            let (brush, image) = (c.CreateNineGridBrush()?, c.CreateSurfaceBrush()?);
+            image.SetStretch(CompositionStretch::Fill)?;
+            brush.SetSource(&image)?;
+            brush.SetIsCenterHollow(true)?;
+            paint.rim = Some((brush, image));
+        }
         let put = self.skin.Children()?;
         let fill = c.CreateContainerVisual()?;
         fill.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
@@ -509,6 +619,21 @@ impl Shape {
             shape.SetStrokeBrush(&line)?;
             outline.Shapes()?.Append(&shape)?;
             paint.strokes.push(shape);
+            if back == Back::Glass {
+                // The light comes from above on the left, and some goes right through.
+                let light = c.CreateLinearGradientBrush()?;
+                light.SetStartPoint(Vector2 { x: 0.0, y: 0.0 })?;
+                light.SetEndPoint(Vector2 { x: 1.0, y: 1.0 })?;
+                for (at, part) in GLINT {
+                    let stop = stop(at)?;
+                    light.ColorStops()?.Append(&stop)?;
+                    paint.glint.push((stop, part));
+                }
+                let shape = c.CreateSpriteShapeWithGeometry(&rim)?;
+                shape.SetStrokeBrush(&light)?;
+                outline.Shapes()?.Append(&shape)?;
+                paint.strokes.push(shape);
+            }
         } else {
             self.wire(ui, &outline, &line, &mut paint)?;
         }
@@ -563,6 +688,32 @@ impl Shape {
         Ok(paint)
     }
 
+    /// Draws the edge of the glass again, if it changed or what is behind it did.
+    /// Windows only: a Mac blurs what is behind a window by itself and does not
+    /// say what that is, and on Linux all of it is drawn by the processor.
+    #[cfg(windows)]
+    pub fn polish(&mut self, ui: &Ui, pane: &lens::Pane, theme: &Theme, fresh: bool) -> Result<()> {
+        let Some((brush, image)) = self.paint.as_ref().and_then(|p| p.rim.as_ref()) else { return Ok(()) };
+        let px = |v: f32| v * ui.scale;
+        let body = lens::Body {
+            left: px(self.center - self.rest.0 / 2.0),
+            size: (px(self.rest.0), px(self.rest.1)),
+            up: if self.paint.as_ref().is_some_and(|p| p.notch) { px(ABOVE) } else { 0.0 },
+            round: px(self.corners.1),
+            scale: ui.scale,
+        };
+        if self.rest.1 <= 0.0 || (!fresh && self.polished == Some((theme.line, body))) {
+            return Ok(());
+        }
+        let [r, g, b] = theme.line;
+        let f = lens::frame(pane, &body, [b, g, r], theme.shine as f32 / 100.0);
+        image.SetSurface(&ui.gpu.picture(&f.pixels, f.size)?)?;
+        brush.SetInsetsWithValues(f.inset, f.inset, f.inset, f.inset)?;
+        brush.SetInsetScales(f.per)?;
+        self.polished = Some((theme.line, body));
+        Ok(())
+    }
+
     /// Layers of one part: what is behind, the colour over it, and the light.
     fn stack(&self, ui: &Ui, on: &ContainerVisual, outline: &CompositionGeometry, part: Part, paint: &mut Paint) -> Result<()> {
         let c = &ui.c;
@@ -613,6 +764,14 @@ impl Shape {
                 self.follow(ui, &v, "Offset", &at)?;
             }
             put.InsertAtTop(&v)?;
+            #[cfg(windows)]
+            if let (Some((rim, _)), Part::Body) = (&paint.rim, part) {
+                let v = c.CreateSpriteVisual()?;
+                v.SetBrush(rim)?;
+                self.follow(ui, &v, "Size", "b.Size")?;
+                self.follow(ui, &v, "Offset", "Vector3(p.x - b.Size.X / 2, -p.up, 0)")?;
+                put.InsertAtTop(&v)?;
+            }
             let v = c.CreateSpriteVisual()?;
             v.SetRelativeSizeAdjustment(all)?;
             v.SetBrush(&tint)?;
@@ -716,32 +875,14 @@ impl Paint {
         Ok(())
     }
 
-    fn tune(&self, ui: &Ui, theme: &Theme) -> Result<()> {
-        if let Some(ribbon) = &self.ribbon {
-            ribbon.recolour(ui, theme.line)?;
-        }
-        if let Some(angel) = &self.angel {
-            angel.recolour(ui, [theme.tint, theme.line])?;
-        }
-        let cover = if self.back == Back::Solid { 1.0 } else { theme.cover as f32 / 100.0 };
-        for brush in &self.tints {
-            brush.SetColor(color(rgb(theme.tint), cover))?;
-        }
-        if let Some(behind) = &self.behind {
-            let set = behind.Properties()?;
+    fn tune(&self, ui: &Ui, theme: &Theme, fill: [u8; 3], animate: bool) -> Result<()> {
+        // The outline and shine go lightly over Apple's glass, so that its own rim
+        // shows. A part squared is lighter, and can still be turned all the way up.
+        let apple = self.back == Back::Glass && apple_glass();
+        if let Some(haze) = &self.haze {
+            let set = haze.Properties()?;
             set.InsertScalar(&blur::AMOUNT.into(), theme.blur as f32 * ui.scale)?;
             set.InsertScalar(&blur::COLOUR.into(), theme.vivid as f32 / 100.0)?;
-        }
-        let edge = theme.edge as f32 / 100.0;
-        // Nothing outlines it where it meets a camera.
-        let top = if self.camera.is_some() { 0.0 } else { edge };
-        let line = rgb(theme.line);
-        self.edge[0].SetColor(color(line, top))?;
-        self.edge[1].SetColor(color(line, edge * if self.back == Back::Solid { 1.0 } else { 0.4 }))?;
-        self.wire[0].SetColor(color(line, top))?;
-        self.wire[1].SetColor(color(line, edge))?;
-        for brush in &self.ears {
-            brush.SetColor(color(line, top))?;
         }
         for shape in &self.strokes {
             shape.SetStrokeThickness(theme.pen as f32 * ui.scale)?;
@@ -749,15 +890,144 @@ impl Paint {
         for (line, way) in &self.curves {
             line.SetOffset(Vector3 { x: way * inset(theme) * ui.scale, y: 0.0, z: 0.0 })?;
         }
+        let part = |percent: u32| {
+            let v = percent as f32 / 100.0;
+            if apple { v * v } else { v }
+        };
+        for light in &self.shine {
+            light.SetOpacity(part(theme.shine))?;
+        }
+        if let Some(angel) = &self.angel {
+            angel.recolour_fill(ui, theme.tint)?;
+        }
+        self.tune_line(ui, theme, fill, animate)
+    }
+
+    fn tune_line(&self, ui: &Ui, theme: &Theme, fill: [u8; 3], animate: bool) -> Result<()> {
+        let apple = self.back == Back::Glass && apple_glass();
+        let next = LineState { line: theme.line, tint: fill, edge: theme.edge, shine: theme.shine, cover: theme.cover, apple };
+        let prev = self.line_state.replace(Some(next));
+        if prev == Some(next) {
+            return Ok(());
+        }
+        let fade = should_fade_line(prev, next, animate, ui.motion);
+        let fade_ms = fade.then_some(LINE_FADE_MS);
+        let tint_changed = prev.is_none_or(|p| p.tint != next.tint || p.cover != next.cover);
+        let line_changed = prev.is_none_or(|p| p.line != next.line || (p.edge, p.shine, p.apple) != (next.edge, next.shine, next.apple));
+        if tint_changed {
+            let cover = if self.back == Back::Solid { 1.0 } else { theme.cover as f32 / 100.0 };
+            let tint = rgb(fill);
+            for brush in &self.tints {
+                paint_brush(ui, brush, tint, cover, fade)?;
+            }
+        }
+        if !line_changed {
+            return Ok(());
+        }
+        if let Some(ribbon) = &self.ribbon {
+            ribbon.recolour(ui, theme.line, fade_ms)?;
+        }
+        if let Some(angel) = &self.angel {
+            angel.recolour(ui, [theme.tint, theme.line], fade_ms)?;
+        }
+        let part = |percent: u32| {
+            let v = percent as f32 / 100.0;
+            if apple { v * v } else { v }
+        };
+        // Apple's rim goes round corners only, so cut ones keep the whole line.
+        let edge = if self.corner == Corner::Round { part(theme.edge) } else { theme.edge as f32 / 100.0 };
+        // Nothing outlines it where it meets a camera.
+        let top = if self.camera.is_some() { 0.0 } else { edge };
+        let line = rgb(theme.line);
+        paint_stop(ui, &self.edge[0], line, top, fade)?;
+        // On a camera it would begin with a hard end.
+        let lit = if self.camera.is_some() { 0.0 } else { edge };
+        for (stop, part) in &self.glint {
+            paint_stop(ui, stop, line, lit * part, fade)?;
+        }
+        paint_stop(ui, &self.edge[1], line, edge * if self.back == Back::Solid { 1.0 } else { 0.4 }, fade)?;
+        paint_stop(ui, &self.wire[0], line, top, fade)?;
+        paint_stop(ui, &self.wire[1], line, edge, fade)?;
+        for brush in &self.ears {
+            paint_brush(ui, brush, line, top, fade)?;
+        }
         for (stop, alpha) in &self.light {
-            stop.SetColor(color(line, *alpha))?;
+            paint_stop(ui, stop, line, *alpha, fade)?;
         }
         for brush in &self.beside {
-            brush.SetColor(color(line, BESIDE))?;
-        }
-        for light in &self.shine {
-            light.SetOpacity(theme.shine as f32 / 100.0)?;
+            paint_brush(ui, brush, line, BESIDE, fade)?;
         }
         Ok(())
+    }
+}
+
+/// Animates only when the line or background tint colour changed while motion
+/// is enabled and edge/shine/cover/glass parameters stayed constant.
+fn should_fade_line(prev: Option<LineState>, next: LineState, animate: bool, motion: bool) -> bool {
+    animate
+        && motion
+        && prev.is_some_and(|p| {
+            (p.line != next.line || p.tint != next.tint)
+                && (p.edge, p.shine, p.cover, p.apple) == (next.edge, next.shine, next.cover, next.apple)
+        })
+}
+
+fn paint_stop(ui: &Ui, stop: &CompositionColorGradientStop, rgb: (f32, f32, f32), alpha: f32, fade: bool) -> Result<()> {
+    let target = color(rgb, alpha);
+    if fade {
+        let anim = ui.c.CreateColorKeyFrameAnimation()?;
+        anim.InsertKeyFrame(1.0, target)?;
+        anim.SetDuration(ms(LINE_FADE_MS))?;
+        stop.StartAnimation(&"Color".into(), &anim)
+    } else {
+        stop.StopAnimation(&"Color".into())?;
+        stop.SetColor(target)
+    }
+}
+
+fn paint_brush(ui: &Ui, brush: &CompositionColorBrush, rgb: (f32, f32, f32), alpha: f32, fade: bool) -> Result<()> {
+    let target = color(rgb, alpha);
+    if fade {
+        let anim = ui.c.CreateColorKeyFrameAnimation()?;
+        anim.InsertKeyFrame(1.0, target)?;
+        anim.SetDuration(ms(LINE_FADE_MS))?;
+        brush.StartAnimation(&"Color".into(), &anim)
+    } else {
+        brush.StopAnimation(&"Color".into())?;
+        brush.SetColor(target)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_fade_line_only_animates_colour_changes_with_motion() {
+        let white = LineState { line: [255, 255, 255], tint: [0, 0, 0], edge: 40, shine: 20, cover: 100, apple: false };
+        let red = LineState { line: [242, 51, 51], tint: [0, 0, 0], edge: 40, shine: 20, cover: 100, apple: false };
+        let red_tinted = LineState { line: [242, 51, 51], tint: [27, 6, 6], edge: 40, shine: 20, cover: 100, apple: false };
+        let blue_tinted = LineState { line: [51, 153, 242], tint: [6, 17, 27], edge: 40, shine: 20, cover: 100, apple: false };
+        let stronger = LineState { line: [242, 51, 51], tint: [0, 0, 0], edge: 65, shine: 20, cover: 100, apple: false };
+        let covered = LineState { line: [242, 51, 51], tint: [27, 6, 6], edge: 40, shine: 20, cover: 60, apple: false };
+        // First apply never fades from an uninitialized brush.
+        assert!(!should_fade_line(None, red, true, true));
+        // Song change with motion enabled fades smoothly.
+        assert!(should_fade_line(Some(white), red, true, true));
+        // Background tint toggling on/off fades smoothly.
+        assert!(should_fade_line(Some(red), red_tinted, true, true));
+        // Song change with both outline and background tint fades together.
+        assert!(should_fade_line(Some(red_tinted), blue_tinted, true, true));
+        // Animations disabled snaps immediately.
+        assert!(!should_fade_line(Some(white), red, true, false));
+        assert!(!should_fade_line(Some(red_tinted), blue_tinted, true, false));
+        // Explicit non-animated update snaps immediately.
+        assert!(!should_fade_line(Some(white), red, false, true));
+        // Identical state never restarts an animation.
+        assert!(!should_fade_line(Some(red), red, true, true));
+        assert!(!should_fade_line(Some(red_tinted), red_tinted, true, true));
+        // Edge/shine/cover slider changes snap immediately.
+        assert!(!should_fade_line(Some(white), stronger, true, true));
+        assert!(!should_fade_line(Some(red_tinted), covered, true, true));
     }
 }

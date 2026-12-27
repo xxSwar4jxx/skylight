@@ -126,6 +126,11 @@ pub(super) fn pointer() -> Option<(i32, i32)> {
     POINTER.get()
 }
 
+/// Another app may have been told that the button was let go.
+pub(super) fn let_go() {
+    BUTTON.set((false, false));
+}
+
 /// The button is down, or was since the last call. Only over the island.
 pub(super) fn clicked() -> bool {
     let (down, was) = BUTTON.get();
@@ -224,10 +229,10 @@ impl App {
         self.refresh()
     }
 
-    /// Pointer x inside the input area in DIPs, if it is over it.
-    pub(super) fn cursor(&self) -> Option<f32> {
-        let (px, _) = self.inside(POINTER.get()?)?;
-        Some(px as f32 / self.ui.scale)
+    /// Pointer inside the input area in DIPs, if it is over it.
+    pub(super) fn cursor(&self) -> Option<(f32, f32)> {
+        let (x, y) = self.inside(POINTER.get()?)?;
+        Some((x as f32 / self.ui.scale, y as f32 / self.ui.scale))
     }
 
     /// A place on the main display, from the corner of the part of the island
@@ -576,7 +581,12 @@ impl Loop {
             }
             Event::ButtonPress(e) if e.event == window && e.detail == 1 => with(|a| {
                 let s = a.ui.scale;
-                a.adjust(|settings, _| Ok(settings.down(f32::from(e.event_x) / s, f32::from(e.event_y) / s)))
+                // Free places at the top move the window.
+                if a.settings.as_ref().is_some_and(|w| w.grips(f32::from(e.event_x) / s, f32::from(e.event_y) / s)) {
+                    a.windows.x.drag(window, (e.root_x, e.root_y));
+                    return Ok(());
+                }
+                a.adjust(|settings, ui| settings.down(ui, f32::from(e.event_x) / s, f32::from(e.event_y) / s))
             }),
             Event::ButtonPress(e) if e.event == window && matches!(e.detail, 4 | 5) => {
                 let delta = if e.detail == 4 { 120.0 } else { -120.0 };
@@ -584,17 +594,28 @@ impl Loop {
             }
             Event::ButtonRelease(e) if e.event == window && e.detail == 1 => with(|a| {
                 let x = f32::from(e.event_x) / a.ui.scale;
-                a.adjust(|s, _| Ok(s.up(x)))
+                a.adjust(|s, ui| s.up(ui, x))
             }),
             Event::LeaveNotify(e) if e.event == window && e.mode == NotifyMode::NORMAL => {
                 with(|a| a.adjust(|s, ui| s.left(ui).map(|_| None)))
             }
             Event::KeyPress(e) if e.event == window => {
-                let number = self.board.number(e.detail)?;
-                with(|a| a.adjust(|s, _| {
-                    s.frame.mods.set(held(e.state.into()));
-                    Ok(if s.listens() { s.key(number) } else { None })
-                }))
+                if let Some(number) = self.board.number(e.detail) {
+                    let done = with(|a| a.adjust(|s, _| {
+                        s.frame.mods.set(held(e.state.into()));
+                        Ok(if s.hears(number) { s.key(number) } else { None })
+                    }));
+                    if matches!(done, Some(Err(_))) {
+                        return done;
+                    }
+                }
+                for unit in self.board.text(e.detail, e.state.into()) {
+                    let done = with(|a| a.adjust(|s, _| Ok(s.typed(unit))));
+                    if matches!(done, Some(Err(_))) {
+                        return done;
+                    }
+                }
+                None
             }
             Event::FocusIn(e) if e.event == window && e.mode == NotifyMode::NORMAL => with(App::returned),
             // Another window takes the keys now, so stop waiting for them.
@@ -743,6 +764,7 @@ pub(super) fn listen() -> Result<()> {
         }
     }
     crate::desk::stop();
+    crate::drag::tidy();
     if let Some(count) = with(|a| a.config.keys.len()) {
         crate::keys::stop(count);
     }

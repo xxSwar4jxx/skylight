@@ -1,8 +1,9 @@
 //! Through the imaging parts and the file dialog of Windows.
 
+use crate::i18n::tr;
 use super::Pixels;
 use std::path::PathBuf;
-use windows::core::{w, Interface, Result};
+use windows::core::{w, HSTRING, PCWSTR, Interface, Result};
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
@@ -13,14 +14,16 @@ pub(super) fn ready(dialog: bool) {
     unsafe { let _ = CoInitializeEx(None, if dialog { COINIT_APARTMENTTHREADED } else { COINIT_MULTITHREADED }); }
 }
 
-pub(super) fn ask() -> Result<PathBuf> {
+pub(super) fn ask(theme: bool) -> Result<PathBuf> {
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        let filter_name = HSTRING::from(if theme { tr("Themes") } else { tr("Pictures") });
+        let title = HSTRING::from(if theme { tr("Choose a theme") } else { tr("Choose a picture") });
         dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
-            pszName: w!("Pictures"),
-            pszSpec: w!("*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.avif"),
+            pszName: PCWSTR(filter_name.as_ptr()),
+            pszSpec: if theme { w!("*.skytheme") } else { w!("*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.avif") },
         }])?;
-        dialog.SetTitle(w!("Choose a picture"))?;
+        dialog.SetTitle(&title)?;
         dialog.Show(None)?;
         let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
         let path = PathBuf::from(name.to_string()?);

@@ -74,9 +74,14 @@ impl Fonts {
         };
         // Pictures first for the symbols that are meant to be pictures.
         let pictures = (c >= '\u{1f000}').then(|| named("Noto Color Emoji")).flatten();
+        let first: [&str; 4] = if crate::i18n::current().code == "ja" {
+            ["Noto Sans", "Noto Sans CJK JP", "Noto Color Emoji", "DejaVu Sans"]
+        } else {
+            FIRST
+        };
         let found = pictures
             .filter(|id| covers(*id))
-            .or_else(|| FIRST.iter().filter_map(|n| named(n)).find(|id| covers(*id)))
+            .or_else(|| first.iter().filter_map(|n| named(n)).find(|id| covers(*id)))
             .or_else(|| db.faces().map(|f| f.id).find(|id| covers(*id)));
         let at = found.and_then(|id| self.load(id)).unwrap_or(MAIN);
         self.known.insert(c, at);
@@ -115,7 +120,7 @@ fn variations(s: Style) -> [Variation; 2] {
 
 /// Characters that belong to whatever came before them.
 fn sticks(c: char) -> bool {
-    matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{300}'..='\u{36f}' | '\u{1f3fb}'..='\u{1f3ff}')
+    matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{300}'..='\u{36f}' | '\u{1f3fb}'..='\u{1f3ff}')
 }
 
 impl Text {
@@ -428,6 +433,31 @@ mod tests {
         assert!(t.lines(&"x".repeat(100), s, 100.0).unwrap() > 1);
         // Khmer is in the bundled fonts.
         assert!(t.shape("\u{1781}\u{17d2}\u{1798}\u{17c2}\u{179a}", s).glyphs.iter().all(|g| g.id != 0));
+    }
+
+    #[test]
+    fn khmer_fits_its_buttons_and_breaks_between_words() {
+        let t = Text::new(None).unwrap();
+        let s = style(13.0, 560.0, Align::Left);
+        let mut tight = vec![];
+        for (en, own) in crate::i18n::khmer_words() {
+            // One of them ends a line, which has no glyph.
+            let own = own.trim_end();
+            let line = t.shape(own, s);
+            assert!(line.glyphs.iter().all(|g| g.id != 0), "no glyph: {own}");
+            // Buttons are made as wide as this says, and have some room beside it.
+            let (real, guess) = (line.width, crate::settings::units(own) * 7.1 + 16.0);
+            if real > guess {
+                tight.push(format!("{en}: {own} is {real}, not {guess}"));
+            }
+        }
+        assert!(tight.is_empty(), "{}", tight.join("\n"));
+        // Nothing is drawn where a line may break, and it breaks there.
+        let (one, two) = ("\u{1780}\u{17b6}\u{179a}", "\u{1797}\u{17b6}\u{179f}\u{17b6}");
+        let both = format!("{one}\u{200b}{two}");
+        let width = t.width(&format!("{one}{two}"), s).unwrap();
+        assert!((t.width(&both, s).unwrap() - width).abs() < 0.1);
+        assert_eq!(t.broken(&both, s, width - 2.0), [format!("{one}\u{200b}").as_str(), two]);
     }
 
     #[test]

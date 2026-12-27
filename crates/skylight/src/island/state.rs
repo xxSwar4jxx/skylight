@@ -12,12 +12,30 @@ pub enum Kind {
     Call,
     /// A build or test.
     Run,
+    /// First connection to AI tools.
+    Connect,
     /// The focus timer.
     Focus,
     /// Tasks for today.
     Todo,
+    /// The month.
+    Calendar,
+    /// What was copied lately.
+    Clips,
     /// Memory in use.
     Memory,
+    /// Installed apps, to start one.
+    Launcher,
+    /// Files, links and texts put down for a moment.
+    Shelf,
+    /// Cards of plugins.
+    Plugin,
+    /// A newer version of this app.
+    Update,
+    /// The pet comes by. Only as an alert.
+    Pet,
+    /// A task that is due. Only as an alert.
+    Reminder,
     /// Settings.
     Menu,
 }
@@ -33,6 +51,8 @@ pub enum View {
     /// Wide bar with a part for music and one for AI usage. The bubble holds
     /// anything else that is live.
     Bar { music: bool, ai: bool, bubble: Option<Kind> },
+    /// Closed, with a line about what an AI tool does in place of the bar.
+    Step { bubble: Option<Kind> },
     Expanded(Kind),
 }
 
@@ -63,6 +83,9 @@ pub struct State {
     pub paired: bool,
     /// The user's own things are on the wide bar.
     pub extra: bool,
+    /// There is something to tell about an AI tool at work. It is for whoever
+    /// just sent a prompt, so it also shows over the window in the way.
+    pub telling: bool,
 }
 
 impl State {
@@ -85,6 +108,9 @@ impl State {
     pub fn view(&self) -> View {
         if let Some(kind) = self.alert.or(self.expanded) {
             return View::Expanded(kind);
+        }
+        if self.telling && !self.hidden && !self.no_ai && !self.ai_off_bar {
+            return View::Step { bubble: self.live.iter().copied().find(|k| *k != Kind::Ai) };
         }
         if self.hidden || self.away() {
             return View::Hidden;
@@ -115,6 +141,10 @@ impl State {
     fn main(&self) -> Option<Kind> {
         let off = self.no_ai || self.ai_off_bar;
         self.picked.filter(|k| !(off && *k == Kind::Ai)).or(self.shown(&self.live).next())
+    }
+
+    pub fn is_live(&self, kind: Kind) -> bool {
+        self.live.contains(&kind)
     }
 
     pub fn set_live(&mut self, kind: Kind, live: bool) {
@@ -148,6 +178,7 @@ impl State {
     pub fn expand(&mut self, under: Option<Kind>) {
         match self.view() {
             View::Compact { main, .. } => self.expanded = under.or(Some(main)),
+            View::Step { .. } => self.expanded = under.or(Some(Kind::Ai)),
             View::Bar { music, ai, bubble } => {
                 let first = if music { Some(Kind::Music) } else if ai { Some(Kind::Ai) } else { bubble };
                 // With only the user's own things on it, what is ready.
@@ -207,6 +238,9 @@ impl State {
 
     /// True when swiping sideways leads anywhere.
     pub fn can_swipe(&self) -> bool {
+        if self.view() == View::Expanded(Kind::Menu) {
+            return false;
+        }
         let mut copy = Self { live: self.live.clone(), ready: self.ready.clone(), ..*self };
         copy.swipe(true);
         copy.view() != self.view()
@@ -293,6 +327,37 @@ mod tests {
     use super::*;
     use Kind::*;
 
+    #[test]
+    fn a_step_takes_the_place_of_the_bar_and_gives_way_to_all_else() {
+        for wide in [false, true] {
+            let mut s = with(&[Music, Ai]);
+            s.wide = wide;
+            let before = s.view();
+            s.telling = true;
+            assert_eq!(s.view(), View::Step { bubble: Some(Music) });
+            // Over a window in the way, but not where the user put it away.
+            s.tuck(true);
+            assert_eq!(s.view(), View::Step { bubble: Some(Music) });
+            s.tuck(false);
+            s.alert(Notice);
+            assert_eq!(s.view(), View::Expanded(Notice));
+            s.alert_over();
+            s.expand(None);
+            assert_eq!(s.view(), View::Expanded(Ai));
+            s.close();
+            s.hide();
+            assert_eq!(s.view(), View::Hidden);
+            s.reveal();
+            for off in [|s: &mut State| s.no_ai = true, |s: &mut State| s.ai_off_bar = true] {
+                off(&mut s);
+                assert!(!matches!(s.view(), View::Step { .. }));
+                (s.no_ai, s.ai_off_bar) = (false, false);
+            }
+            s.telling = false;
+            assert_eq!(s.view(), before);
+        }
+    }
+
     fn with(kinds: &[Kind]) -> State {
         let mut s = State::default();
         kinds.iter().for_each(|k| s.set_live(*k, true));
@@ -306,6 +371,29 @@ mod tests {
         s.expand(None);
         s.swipe(true);
         assert_eq!(s.view(), View::Idle);
+    }
+
+    #[test]
+    fn connecting_stays_in_reach_after_the_alert() {
+        let mut s = State::default();
+        s.set_ready(Focus, true);
+        s.set_ready(Connect, true);
+        s.alert(Connect);
+        s.alert(Ai);
+        assert_eq!(s.view(), View::Expanded(Ai));
+        s.alert_over();
+        assert_eq!(s.view(), View::Idle);
+        s.expand(None);
+        assert_eq!(s.view(), View::Expanded(Connect));
+        s.swipe(true);
+        assert_eq!(s.view(), View::Expanded(Focus));
+        s.swipe(false);
+        assert_eq!(s.view(), View::Expanded(Connect));
+        s.set_ready(Connect, false);
+        s.set_live(Connect, false);
+        assert_eq!(s.view(), View::Idle);
+        s.expand(None);
+        assert_eq!(s.view(), View::Expanded(Focus));
     }
 
     #[test]
@@ -323,6 +411,39 @@ mod tests {
         s.set_ready(Todo, false);
         s.set_live(Todo, false);
         assert_eq!(s.view(), View::Compact { main: Music, bubble: None });
+    }
+
+    #[test]
+    fn a_plugin_is_on_the_closed_island_only_if_it_asks() {
+        let mut s = with(&[Music]);
+        s.set_ready(Plugin, true);
+        assert_eq!(s.view(), View::Compact { main: Music, bubble: None });
+        s.expand(None);
+        s.swipe(true);
+        assert_eq!(s.view(), View::Expanded(Plugin));
+        s.close();
+        s.set_live(Plugin, true);
+        assert_eq!(s.view(), View::Compact { main: Music, bubble: Some(Plugin) });
+        // Switched off while it is open, it closes.
+        s.open(Plugin);
+        s.set_ready(Plugin, false);
+        s.set_live(Plugin, false);
+        assert_eq!(s.view(), View::Compact { main: Music, bubble: None });
+    }
+
+    #[test]
+    fn the_pet_comes_by_and_leaves_everything_as_it_was() {
+        for hidden in [false, true] {
+            let mut s = with(&[Music]);
+            if hidden {
+                s.hide();
+            }
+            let before = s.view();
+            s.alert(Pet);
+            assert!(s.view() == View::Expanded(Pet) && !s.wanted() && !s.is_live(Pet));
+            s.alert_over();
+            assert_eq!(s.view(), before);
+        }
     }
 
     #[test]
@@ -383,6 +504,16 @@ mod tests {
         assert_ne!(s.view(), View::Expanded(Focus));
         s.expand(Some(Music));
         assert!(!s.can_swipe());
+    }
+
+    #[test]
+    fn the_quick_settings_lead_nowhere_to_the_side() {
+        let mut s = with(&[Music, Ai]);
+        s.open(Menu);
+        assert_eq!(s.view(), View::Expanded(Menu));
+        assert!(!s.can_swipe());
+        s.open(Music);
+        assert!(s.can_swipe());
     }
 
     #[test]

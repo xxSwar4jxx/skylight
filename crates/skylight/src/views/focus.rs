@@ -1,8 +1,9 @@
 //! Focus timer: work, break, and round again.
 
 use super::parts::icon;
-use super::touch::Ripple;
+use super::touch::Bead;
 use super::{left, Activity, Column, Form, Pointer, EXPANDED_WIDTH as W, PILL};
+use crate::i18n::tr;
 use crate::render::icons;
 use crate::render::text::{style, Align};
 use crate::shape::Shape;
@@ -97,7 +98,7 @@ pub struct Focus {
     card: Layer,
     pill: Layer,
     bubble: Layer,
-    ripple: Ripple,
+    bead: Bead,
 }
 
 impl Focus {
@@ -111,7 +112,7 @@ impl Focus {
             card: ui.layer((W, TALL), |_| Ok(()))?,
             pill: ui.layer((COMPACT, PILL), |_| Ok(()))?,
             bubble: ui.layer((PILL, PILL), |_| Ok(()))?,
-            ripple: Ripple::new(ui, &main.content)?,
+            bead: Bead::new(ui, &main.content)?,
         };
         for (layer, w) in [(&me.card, W), (&me.pill, COMPACT)] {
             layer.visual.SetOffset(ui.v3((left(w), 0.0)))?;
@@ -163,7 +164,7 @@ impl Focus {
         let time = format!("{}:{:02}", left / 60, left % 60);
         let small = (PILL / 2.0, PILL / 2.0);
         match self.form {
-            Form::Hidden | Form::Bar(_) | Form::Wings(..) => self.bubble.redraw(ui, |c| {
+            Form::Hidden | Form::Bar(_) | Form::Wings(..) | Form::Step => self.bubble.redraw(ui, |c| {
                 c.arc(small, 12.5, 2.4, 1.0, &c.color(tint, 0.25)?)?;
                 c.arc(small, 12.5, 2.4, part, &c.color(tint, 1.0)?)?;
                 let minutes = format!("{}", (left + 59) / 60);
@@ -176,7 +177,7 @@ impl Focus {
                 c.text.draw(c.dc, &time, style(14.0, 600.0, Align::Right), area, &c.color(tint, 1.0)?)
             }),
             Form::Expanded => self.card.redraw(ui, |c| {
-                let name = if self.clock.resting { "Break" } else { "Focus" };
+                let name = if self.clock.resting { tr("Break") } else { tr("Focus") };
                 c.text.draw(c.dc, name, style(14.0, 600.0, Align::Left), (PAD, 16.0, 150.0, 20.0), &c.color(tint, 1.0)?)?;
                 c.text.draw(c.dc, &time, style(34.0, 600.0, Align::Left), (PAD, 34.0, 160.0, 42.0), &c.white(1.0)?)?;
                 let y = TALL / 2.0;
@@ -191,6 +192,10 @@ impl Focus {
 }
 
 impl Activity for Focus {
+    fn repaint(&mut self, ui: &Ui) -> Result<()> {
+        self.draw(ui)
+    }
+
     fn size(&self, form: Form) -> (f32, f32) {
         if form == Form::Expanded { (self.wide_card, TALL) } else { (COMPACT, PILL) }
     }
@@ -212,6 +217,10 @@ impl Activity for Focus {
         self.draw(ui)
     }
 
+    fn bead(&self) -> Option<&Bead> {
+        Some(&self.bead)
+    }
+
     fn bubble(&self) -> &Layer {
         &self.bubble
     }
@@ -223,7 +232,7 @@ impl Activity for Focus {
             let near = [(play, 25.0), (skip, 21.0), (stop, 21.0)].into_iter().find(|b| (x - b.0).abs() <= 24.0);
             hit = near.is_some();
             if let Some((middle, radius)) = near {
-                self.ripple.press(ui, (left(self.wide_card) + middle, TALL / 2.0), radius)?;
+                self.bead.press(ui, (left(self.wide_card) + middle, TALL / 2.0), radius)?;
             }
             if (x - play).abs() <= 25.0 {
                 let fresh = !self.live();

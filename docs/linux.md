@@ -34,6 +34,25 @@ These are optional. The installer names the missing ones, and the rest works wit
 
 ## Install
 
+### Arch Linux (not published yet)
+
+The `skylight-bin` package is not on the AUR yet. Once it is, install it with a helper such as `yay`,
+then open Skylight from your apps:
+
+```sh
+yay -S skylight-bin
+```
+
+It does not open at sign-in until you turn on **Start when you sign in** in its settings. On GNOME,
+sign out and in, then run `gnome-extensions enable skylight@coppsary.github.io`. Update it with your
+other packages: the island's update button only opens the download page. If you used `install.sh`
+before, run `uninstall.sh` first.
+
+Removing it with `sudo pacman -R skylight-bin` also takes its entries out of each user's AI tools.
+Your settings are kept in `~/.config/Skylight`.
+
+### Other systems
+
 Download [skylight-linux-x86_64.tar.gz](https://github.com/COPPSARY/skylight/releases/latest/download/skylight-linux-x86_64.tar.gz),
 then run this where you saved it. It installs for your user only, so no root is needed:
 
@@ -59,8 +78,20 @@ sha256sum --check --ignore-missing SHA256SUMS.txt
 
 ## Update
 
-Download the newer file and install it the same way. Your settings stay, and a running island
-is replaced by the new one.
+The island tells you when there is a newer version. Click **Update**: it downloads
+the package, checks it against the checksum of the release, installs it and opens again. Your settings
+stay, and so do your choices about opening at sign-in and the GNOME extension. **Later** puts it off until
+the next day. Nothing is installed without your click.
+
+You can also start it yourself, or turn the daily look off, under **General** in the settings.
+
+Versions up to 0.8.7 cannot do this. Download the newer file once and install it the same way as the first
+time, which also works for any later version.
+
+A copy that runs from elsewhere, such as from the unpacked package, is installed by **Update**, and the
+installed one opens. One from a package manager, or on another kind of processor, only opens the download page.
+
+If the update came with a new GNOME extension, that starts working after you sign out and in.
 
 ## Open at sign-in
 
@@ -89,7 +120,7 @@ adds a small extension that tells the island. With it, as on Windows:
 It answers over your own message bus, draws nothing, and keeps nothing. The picture is taken only while
 a glass theme is on, a quarter of its size, and stays in memory. Only the program that owns the island's
 window gets it, and only of what is behind that window. Other programs of yours can ask where windows
-are, and bring one to the front. You find it as Skylight in the Extensions app. It was tried on GNOME 46.
+are, and bring one to the front. You find it as Skylight in the Extensions app. It was tried on GNOME 46 and 50.
 
 ## KDE Plasma
 
@@ -110,6 +141,8 @@ It looks and works the same as on Windows, but the desktop keeps some things fro
 | Glass | Clear instead of blurred on KDE Plasma, and elsewhere without the extension |
 | Screenshots | It cannot be left out of screenshots and screen sharing |
 | Shortcuts | Added to the custom shortcuts of GNOME, or the global shortcuts of KDE Plasma |
+| Clipboard | It hears of copies through X11. On Wayland, the desktop passes on what other apps copy, and some may only do so while an X11 window is in use |
+| Shelf | Not available yet |
 | Chat messages | No photo, and the desktop decides whether it shows a pop-up |
 | Voice chat sign-in | Kept in a file only you can read, but not encrypted |
 | Its own memory use | About 15 to 25 MB |
@@ -134,9 +167,10 @@ It looks and works the same as on Windows, but the desktop keeps some things fro
 | `GLIBC_2.35 not found` | Your system is older than the download. [Build it yourself](#build-it-yourself) |
 | The island is gone | Rest the pointer on the middle of the top edge, or press Ctrl+Alt+I. If that does not help, open Skylight from your apps |
 | It covers a window, or glass is not blurred | Sign out and in, and check that Skylight is on in the Extensions app |
+| An update was not installed | The version you had is kept. Click **Open page**, download the package and install it. The new version may need a newer system than yours |
 | It covers the clock | Set **Auto hide** to **Always**, under **Island** |
 | The waveform is flat, or volume and calls do not work | Install the programs [above](#what-it-needs). Your sound has to run through PipeWire |
-| Shortcuts do nothing | They need KDE Plasma, or GNOME and `gsettings`. On another desktop, add a shortcut that runs `~/.local/share/Skylight/skylight --key 1`: 1 opens or closes, 2 is the next player, 3 plays or pauses |
+| Shortcuts do nothing | They need KDE Plasma, or GNOME and `gsettings`. On another desktop, add a shortcut that runs `~/.local/share/Skylight/skylight --key 1`: 1 opens or closes, 2 is the next player, 3 plays or pauses, 4 opens the clipboard |
 | `sky` is not found | Sign out and in again, or add `~/.local/bin` to your `PATH` |
 
 Something else? [Open an issue](https://github.com/COPPSARY/skylight/issues/new/choose), and say which
