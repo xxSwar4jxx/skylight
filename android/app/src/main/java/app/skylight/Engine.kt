@@ -16,6 +16,9 @@ object Engine {
     external fun frame(settings: Boolean): ByteArray?
     external fun frameSize(settings: Boolean): IntArray
     external fun frameGen(settings: Boolean): Long
+    external fun blit(settings: Boolean, bitmap: android.graphics.Bitmap): Long
+    external fun settingsView(width: Int, height: Int)
+    external fun back()
     external fun hit(): IntArray
     external fun typing(): Boolean
     external fun settingsOpen(): Boolean

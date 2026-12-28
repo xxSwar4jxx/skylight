@@ -303,10 +303,22 @@ fn apply(cmd: Cmd) {
                 a.display_changed()
             }));
         }
-        Cmd::OpenSettings => report(with(|a| a.open_settings(crate::views::menu::Page::Look))),
+        Cmd::SettingsView { width, height } => {
+            hub::set_settings_view(width, height);
+            report(with(|a| a.refit_settings()));
+        }
+        Cmd::Back => report(with(|a| a.settings_back())),
+        Cmd::OpenSettings => report(with(|a| {
+            if a.settings.is_some() {
+                a.settings.as_ref().unwrap().front();
+                Ok(())
+            } else {
+                a.open_settings(crate::views::menu::Page::Look)
+            }
+        })),
         Cmd::CloseSettings => report(with(App::close_settings)),
         Cmd::Pointer { settings: true, kind, x, y } => report(with(|a| {
-            let s = a.ui.scale;
+            let s = hub::settings_scale();
             let (x, y) = (x / s, y / s);
             match kind {
                 0 => a.adjust(|settings, ui| settings.down(ui, x, y)),

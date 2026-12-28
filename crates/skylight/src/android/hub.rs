@@ -42,6 +42,8 @@ pub enum Cmd {
     OpenSettings,
     CloseSettings,
     Screen { width: i32, height: i32, density: f32 },
+    SettingsView { width: i32, height: i32 },
+    Back,
 }
 
 struct Inner {
@@ -97,6 +99,8 @@ static OVERLAY: AtomicBool = AtomicBool::new(false);
 static ISLAND: AtomicBool = AtomicBool::new(false);
 static INSET_TOP: AtomicU32 = AtomicU32::new(0);
 static INSET_BOTTOM: AtomicU32 = AtomicU32::new(0);
+static VIEW_W: AtomicU32 = AtomicU32::new(0);
+static VIEW_H: AtomicU32 = AtomicU32::new(0);
 static UPDATE: Mutex<String> = Mutex::new(String::new());
 static GEN: AtomicU32 = AtomicU32::new(1);
 
@@ -134,13 +138,41 @@ pub fn portrait() -> bool {
     h > w || (w as f32) / density.max(0.5) < 640.0
 }
 
-pub fn settings_dips() -> (f32, f32) {
-    let (w, h, _) = screen();
-    let s = scale().max(1.0);
+/// Pixel size of the settings view. Falls back to the screen under the system bars.
+pub fn settings_view() -> (i32, i32) {
+    let w = VIEW_W.load(Relaxed) as i32;
+    let h = VIEW_H.load(Relaxed) as i32;
+    if w > 0 && h > 0 {
+        return (w, h);
+    }
+    let (sw, sh, _) = screen();
     let top = INSET_TOP.load(Relaxed) as i32;
     let bottom = INSET_BOTTOM.load(Relaxed) as i32;
-    let tall = (h - top - bottom).max(480);
-    ((w as f32 / s).max(320.0), (tall as f32 / s).max(480.0))
+    (sw.max(320), (sh - top - bottom).max(480))
+}
+
+pub fn set_settings_view(width: i32, height: i32) {
+    VIEW_W.store(width.max(1) as u32, Relaxed);
+    VIEW_H.store(height.max(1) as u32, Relaxed);
+}
+
+/// Layout scale for settings dips. Matches the previous phone sizing so
+/// controls stay finger-sized, while the raster itself can be cheaper.
+fn settings_basis() -> f32 {
+    scale().max(1.0)
+}
+
+/// Software raster scale for settings. Width stays at most 720 pixels so
+/// tiny-skia stays cheap; Android scales the bitmap up uniformly.
+pub fn settings_scale() -> f32 {
+    let dips_w = settings_dips().0.max(1.0);
+    settings_basis().min(720.0 / dips_w).max(0.85)
+}
+
+pub fn settings_dips() -> (f32, f32) {
+    let (w, h) = settings_view();
+    let s = settings_basis();
+    ((w as f32 / s).max(320.0), (h as f32 / s).max(480.0))
 }
 
 pub fn set_insets(top: i32, bottom: i32) {
@@ -249,6 +281,12 @@ pub fn clear_settings() {
 pub fn frame(settings: bool) -> Frame {
     let h = hub().lock().unwrap();
     if settings { h.settings.clone() } else { h.island.clone() }
+}
+
+pub fn with_pixels(settings: bool, f: impl FnOnce(u16, u16, &[u8])) {
+    let h = hub().lock().unwrap();
+    let frame = if settings { &h.settings } else { &h.island };
+    f(frame.width, frame.height, &frame.pixels);
 }
 
 /// Size and generation without copying the pixels.

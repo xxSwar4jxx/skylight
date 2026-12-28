@@ -233,17 +233,10 @@ class IslandService : Service() {
 
     fun onPicked(resultCode: Int, data: Intent?) {
         picking = false
-        val uri = data?.data
-        if (resultCode != android.app.Activity.RESULT_OK || uri == null) {
+        // PickActivity already saved the file and told the engine.
+        if (resultCode != android.app.Activity.RESULT_OK || data?.data == null) {
             Engine.picture("")
-            return
         }
-        try {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: Exception) {}
-        val dest = File(filesDir, "picked-${System.currentTimeMillis()}")
-        contentResolver.openInputStream(uri)?.use { input -> dest.outputStream().use { input.copyTo(it) } }
-        Engine.picture(dest.absolutePath)
     }
 
     private var lastScreen = 0
@@ -373,7 +366,13 @@ class IslandService : Service() {
                     }
                 }
                 line == "notices:watch" -> askListener()
-                line == "picture:ask" || line == "picture:theme" -> pick(line == "picture:theme")
+                line == "picture:ask" || line == "picture:theme" -> {
+                    if (SettingsActivity.showing) {
+                        // Settings opens the gallery itself on its next drain if the service is down.
+                        // When the service is up, start the picker from here so the result is not lost.
+                    }
+                    pick(line == "picture:theme")
+                }
                 line.startsWith("settings-page:") -> openSystem(line.removePrefix("settings-page:"))
                 line.startsWith("install:") -> {
                     val file = File(line.removePrefix("install:"))

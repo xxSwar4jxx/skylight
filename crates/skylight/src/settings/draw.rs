@@ -16,6 +16,14 @@ impl Settings {
         Ok(())
     }
 
+    pub(super) fn draw_back_button(&self, c: &Canvas) -> Result<()> {
+        let area = back_box();
+        let over = self.at.is_some_and(|at| inside(area, at));
+        let ink = if over { 1.0 } else { 0.82 };
+        icon(c, &icons::BACK, (area.0 + 12.0, area.1 + 16.0), 16.0, ink)?;
+        c.text.draw(c.dc, tr("Back"), style(14.0, 620.0, Align::Left), (area.0 + 24.0, area.1, 52.0, area.3), &c.white(ink)?)
+    }
+
     pub(super) fn draw_close(&self, c: &Canvas) -> Result<()> {
         let over = self.at.is_some_and(|at| inside(close_box(), at));
         let (x, y) = (close_box().0 + close_box().2 / 2.0, close_box().1 + close_box().3 / 2.0);
@@ -27,7 +35,9 @@ impl Settings {
         if phone() {
             c.card((14.0, 16.0, 25.0, 25.0), 6.5, &c.color(SKY, 1.0)?);
             icon(c, &icons::LOGO, (26.5, 28.5), 18.0, 1.0)?;
-            c.text.draw(c.dc, "Skylight", style(16.0, 680.0, Align::Left), (48.0, 15.0, size().0 - 100.0, 27.0), &c.white(0.95)?)?;
+            if self.page == Page::Look {
+                c.text.draw(c.dc, "Skylight", style(16.0, 680.0, Align::Left), (48.0, 15.0, size().0 - 100.0, 27.0), &c.white(0.95)?)?;
+            }
             for (i, (area, item)) in section_areas().into_iter().zip(SECTIONS.iter()).enumerate() {
                 let here = i == section(self.page) && self.page != Page::Search;
                 c.card(area, 14.0, &c.white(if here { 0.16 } else { 0.07 })?);

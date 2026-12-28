@@ -20,7 +20,8 @@ pub struct Frame {
 
 impl Frame {
     pub fn open(ui: &Ui, _: Proc, size: (f32, f32), _: f32, content: &ContainerVisual) -> Result<Self> {
-        let px = |v: f32| (v * ui.scale).round();
+        let scale = hub::settings_scale();
+        let px = |v: f32| (v * scale).round();
         let (w, h) = (px(size.0), px(size.1));
         let root = ui.c.CreateContainerVisual()?;
         root.SetSize(Vector2 { x: w, y: h })?;

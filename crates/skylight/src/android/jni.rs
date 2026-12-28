@@ -2,7 +2,7 @@
 
 use super::boot;
 use super::hub::{self, AppEntry, Cmd, MediaNow};
-use jni::objects::{JByteArray, JClass, JFloatArray, JIntArray, JString};
+use jni::objects::{JByteArray, JClass, JFloatArray, JIntArray, JObject, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -116,6 +116,21 @@ pub extern "system" fn Java_app_skylight_Engine_frameSize(env: JNIEnv, _: JClass
 #[no_mangle]
 pub extern "system" fn Java_app_skylight_Engine_frameGen(_: JNIEnv, _: JClass, settings: jboolean) -> jlong {
     hub::frame_meta(settings != 0).2 as jlong
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_skylight_Engine_blit(env: JNIEnv, _: JClass, settings: jboolean, bitmap: JObject) -> jlong {
+    crate::android::bitmap::blit(&env, settings != 0, bitmap)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_skylight_Engine_settingsView(_: JNIEnv, _: JClass, width: jint, height: jint) {
+    hub::push(Cmd::SettingsView { width, height });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_skylight_Engine_back(_: JNIEnv, _: JClass) {
+    hub::push(Cmd::Back);
 }
 
 #[no_mangle]

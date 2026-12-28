@@ -87,6 +87,14 @@ pub(super) fn phone() -> bool {
     }
 }
 
+/// Pixel size the Android settings window should have for the current view.
+#[cfg(target_os = "android")]
+pub fn phone_pixels() -> (u16, u16) {
+    let (w, h) = size();
+    let s = crate::android::hub::settings_scale();
+    (((w * s).round() as u16).max(1), ((h * s).round() as u16).max(1))
+}
+
 pub(super) fn size() -> (f32, f32) {
     if phone() {
         #[cfg(target_os = "android")]
@@ -119,6 +127,10 @@ pub(super) fn tabs_y() -> f32 {
 
 pub(super) fn close_box() -> Area {
     (size().0 - 44.0, 19.0, 28.0, 28.0)
+}
+
+pub(super) fn back_box() -> Area {
+    (12.0, 14.0, 78.0, 32.0)
 }
 
 pub(super) fn content_x() -> f32 {
@@ -1193,6 +1205,15 @@ impl Settings {
             self.sweep = beside(x, y).map(|i| (Along::Side, i));
             return None;
         }
+        if phone() && self.page != Page::Look && inside(back_box(), (x, y)) {
+            return Some(match self.page {
+                Page::Editor => Pick::Page(Page::Studio),
+                Page::Studio => Pick::Page(Page::Look),
+                Page::Plugin => Pick::Page(Page::Plugins),
+                Page::Search => Pick::Page(self.before),
+                _ => Pick::Page(Page::Look),
+            });
+        }
         if inside(close_box(), (x, y)) {
             return Some(Pick::Close);
         }
@@ -1317,6 +1338,14 @@ impl Settings {
 
     /// A key was pressed. Handles delete modal Escape, inline rename keys,
     /// and shortcut recording.
+    pub(crate) fn escape_busy(&self) -> bool {
+        self.delete_modal.is_some() || self.unfolded.is_some() || self.typing || !self.query.is_empty() || self.rename_edit.is_some()
+    }
+
+    pub(crate) fn back_page(&self) -> Page {
+        self.before
+    }
+
     pub fn key(&mut self, key: u32) -> Option<Pick> {
         if self.delete_modal.is_some() {
             if key == ESCAPE {
@@ -1428,6 +1457,9 @@ impl Settings {
         self.head.redraw_from(ui, (side(), 0.0), |c| {
             if !phone() {
                 c.text.draw(c.dc, self.title, style(22.0, 700.0, Align::Left), (content_x(), 18.0, content_w(), 30.0), &c.white(1.0)?)?;
+            }
+            if phone() && self.page != Page::Look {
+                self.draw_back_button(c)?;
             }
             self.draw_tabs(c)?;
             self.draw_close(c)

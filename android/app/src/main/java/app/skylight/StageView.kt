@@ -3,13 +3,15 @@ package app.skylight
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
-import java.nio.ByteBuffer
 
 /** Blits a Rust pixel buffer. Touches go straight to the engine. */
 class StageView(context: Context, private val settings: Boolean) : View(context) {
@@ -18,7 +20,8 @@ class StageView(context: Context, private val settings: Boolean) : View(context)
     var crop = false
     var onLongPress: (() -> Unit)? = null
     var onFrame: (() -> Unit)? = null
-    private var bitmap: Bitmap? = null
+    private var front: Bitmap? = null
+    private var back: Bitmap? = null
     private var lastGen = -1L
     private var downAt = 0L
     private var downX = 0f
@@ -27,6 +30,10 @@ class StageView(context: Context, private val settings: Boolean) : View(context)
     private var tracker: VelocityTracker? = null
     private val fling = Handler(Looper.getMainLooper())
     private var flingSpeed = 0f
+    private var pendingMove: Pair<Float, Float>? = null
+    private var movePosted = false
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val choreographer = Choreographer.getInstance()
 
     fun blit(): Boolean {
         val size = Engine.frameSize(settings)
@@ -34,23 +41,33 @@ class StageView(context: Context, private val settings: Boolean) : View(context)
         val height = size.getOrElse(1) { 0 }
         val gen = Engine.frameGen(settings)
         if (width <= 0 || height <= 0) return false
-        if (gen == lastGen && bitmap != null) return false
-        val pixels = Engine.frame(settings) ?: return false
-        if (pixels.size < width * height * 4) return false
-        val next = if (bitmap?.width == width && bitmap?.height == height) bitmap!! else Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        next.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
-        bitmap = next
-        lastGen = gen
+        if (gen == lastGen && front != null) return false
+        val target = if (back?.width == width && back?.height == height) back!! else Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val wrote = Engine.blit(settings, target)
+        if (wrote == 0L) return false
+        back = front
+        front = target
+        lastGen = wrote
         invalidate()
         onFrame?.invoke()
         return true
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (settings && w > 0 && h > 0) Engine.settingsView(w, h)
+    }
+
     override fun onDraw(canvas: Canvas) {
-        val picture = bitmap ?: return
+        val picture = front ?: return
         if (settings) {
-            val dest = Rect(0, 0, width, height)
-            canvas.drawBitmap(picture, null, dest, null)
+            // One scale on both axes, so a 720px raster fills the view without stretching.
+            val scale = minOf(width / picture.width.toFloat(), height / picture.height.toFloat())
+            val dw = picture.width * scale
+            val dh = picture.height * scale
+            val left = (width - dw) / 2f
+            val top = (height - dh) / 2f
+            canvas.drawBitmap(picture, null, RectF(left, top, left + dw, top + dh), paint)
         } else if (crop) {
             val src = Rect(
                 originX.coerceAtLeast(0),
@@ -76,6 +93,7 @@ class StageView(context: Context, private val settings: Boolean) : View(context)
                 downX = x
                 downY = y
                 held = false
+                pendingMove = null
                 Engine.pointer(settings, 0, x, y)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -85,10 +103,21 @@ class StageView(context: Context, private val settings: Boolean) : View(context)
                     onLongPress?.invoke()
                     Engine.pointer(settings, 4, x, y)
                 } else {
-                    Engine.pointer(settings, 1, x, y)
+                    pendingMove = x to y
+                    if (!movePosted) {
+                        movePosted = true
+                        choreographer.postFrameCallback {
+                            movePosted = false
+                            pendingMove?.let { Engine.pointer(settings, 1, it.first, it.second) }
+                            pendingMove = null
+                            onFrame?.invoke()
+                        }
+                    }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                pendingMove?.let { Engine.pointer(settings, 1, it.first, it.second) }
+                pendingMove = null
                 tracker?.addMovement(event)
                 tracker?.computeCurrentVelocity(1000)
                 val speed = tracker?.yVelocity ?: 0f
@@ -130,9 +159,10 @@ class StageView(context: Context, private val settings: Boolean) : View(context)
 
     private fun map(x: Float, y: Float): Pair<Float, Float> {
         if (!settings) return (x + originX) to (y + originY)
-        val picture = bitmap ?: return x to y
-        val sx = picture.width / width.toFloat().coerceAtLeast(1f)
-        val sy = picture.height / height.toFloat().coerceAtLeast(1f)
-        return (x * sx) to (y * sy)
+        val picture = front ?: return x to y
+        val scale = minOf(width / picture.width.toFloat().coerceAtLeast(1f), height / picture.height.toFloat().coerceAtLeast(1f))
+        val left = (width - picture.width * scale) / 2f
+        val top = (height - picture.height * scale) / 2f
+        return ((x - left) / scale) to ((y - top) / scale)
     }
 }

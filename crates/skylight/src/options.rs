@@ -884,7 +884,9 @@ impl App {
             _ => self.items(page, trouble),
         };
         let theme = self.shown_theme();
-        match &mut self.settings {
+        let island = self.ui.scale;
+        self.ui.scale = Self::settings_raster(island);
+        let filled = match &mut self.settings {
             Some(s) => {
                 s.sync_custom_thumbs(&self.custom_store, self.studio_draft.as_ref());
                 s.fill(&self.ui, page, items, &theme)?;
@@ -895,7 +897,70 @@ impl App {
                 Ok(())
             }
             None => Ok(()),
+        };
+        self.ui.scale = island;
+        filled
+    }
+
+    fn settings_raster(island: f32) -> f32 {
+        #[cfg(target_os = "android")]
+        {
+            let _ = island;
+            crate::android::hub::settings_scale()
         }
+        #[cfg(not(target_os = "android"))]
+        {
+            island
+        }
+    }
+
+    /// System Back inside settings. False when the root page should close.
+    #[cfg(target_os = "android")]
+    pub(super) fn settings_back(&mut self) -> Result<()> {
+        let Some(settings) = self.settings.as_mut() else {
+            crate::android::hub::action("android:leave");
+            return Ok(());
+        };
+        if settings.escape_busy() {
+            let island = self.ui.scale;
+            self.ui.scale = Self::settings_raster(island);
+            let pick = self.settings.as_mut().and_then(|s| s.key(crate::settings::ESCAPE));
+            self.ui.scale = island;
+            if let Some(pick) = pick {
+                return self.picked(pick, true);
+            }
+            return Ok(());
+        }
+        let page = settings.page;
+        let back = match page {
+            Page::Editor => Some(Page::Studio),
+            Page::Studio => Some(Page::Look),
+            Page::Plugin => Some(Page::Plugins),
+            Page::Search => Some(settings.back_page()),
+            Page::Look => None,
+            other if other != Page::Look => Some(Page::Look),
+            _ => None,
+        };
+        match back {
+            Some(page) => self.turn(page, None),
+            None => {
+                crate::android::hub::action("android:leave");
+                Ok(())
+            }
+        }
+    }
+
+    /// Rebuild the settings window when the phone view size changes.
+    #[cfg(target_os = "android")]
+    pub(super) fn refit_settings(&mut self) -> Result<()> {
+        let Some(page) = self.settings.as_ref().map(|s| s.page) else { return Ok(()) };
+        let want = crate::settings::phone_pixels();
+        let have = self.settings.as_ref().map(|s| s.frame.size);
+        if have == Some(want) {
+            return Ok(());
+        }
+        self.settings = None;
+        self.open_settings(page)
     }
 
     /// How connecting the chat app is going.
@@ -995,10 +1060,19 @@ impl App {
     }
 
     pub(super) fn open_settings(&mut self, page: Page) -> Result<()> {
-        match &self.settings {
-            Some(s) => s.front(),
-            None => self.settings = Some(Settings::open(&self.ui, os::settings_proc(), self.config.settings_black as f32 / 100.0)?),
-        }
+        let island = self.ui.scale;
+        self.ui.scale = Self::settings_raster(island);
+        let opened = match &self.settings {
+            Some(s) => {
+                s.front();
+                Ok(())
+            }
+            None => Settings::open(&self.ui, os::settings_proc(), self.config.settings_black as f32 / 100.0).map(|s| {
+                self.settings = Some(s);
+            }),
+        };
+        self.ui.scale = island;
+        opened?;
         self.state.close();
         self.state.peek(false);
         self.state.reveal();
@@ -2313,7 +2387,11 @@ impl App {
     /// Passes something on to the window, and does what it asks for.
     pub(super) fn adjust(&mut self, f: impl FnOnce(&mut Settings, &Ui) -> Result<Option<Pick>>) -> Result<()> {
         let Some(settings) = &mut self.settings else { return Ok(()) };
-        match f(settings, &self.ui)? {
+        let island = self.ui.scale;
+        self.ui.scale = Self::settings_raster(island);
+        let pick = f(settings, &self.ui);
+        self.ui.scale = island;
+        match pick? {
             Some(pick) => self.picked(pick, true),
             None => Ok(()),
         }

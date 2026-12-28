@@ -160,8 +160,18 @@ class SettingsActivity : Activity() {
         super.onDestroy()
     }
 
+    @Deprecated("Phone back gesture and button")
+    override fun onBackPressed() {
+        Engine.back()
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ImagePick.REQUEST) {
+            val path = if (resultCode == RESULT_OK) ImagePick.save(this, data?.data) else ""
+            Thread { Engine.picture(path) }.start()
+            return
+        }
         IslandService.instance?.onPicked(resultCode, data)
     }
 
@@ -198,9 +208,30 @@ class SettingsActivity : Activity() {
                 "android:island" -> toggleIsland()
                 "android:update-check" -> checkUpdates()
                 "android:update-install" -> installUpdate()
+                "android:leave" -> finish()
                 "settings:open" -> {}
                 "settings:close" -> {}
-                else -> IslandService.instance?.let { /* island service drains its own copy */ }
+                else -> {}
+            }
+        }
+        if (IslandService.instance == null) {
+            for (line in Engine.actions().lines().filter { it.isNotBlank() }) {
+                when (line) {
+                    "picture:ask" -> pickImage(false)
+                    "picture:theme" -> pickImage(true)
+                }
+            }
+        }
+    }
+
+    private fun pickImage(theme: Boolean) {
+        try {
+            startActivityForResult(ImagePick.intent(theme), ImagePick.REQUEST)
+        } catch (_: Exception) {
+            try {
+                startActivityForResult(ImagePick.fallback(), ImagePick.REQUEST)
+            } catch (_: Exception) {
+                Engine.picture("")
             }
         }
     }
