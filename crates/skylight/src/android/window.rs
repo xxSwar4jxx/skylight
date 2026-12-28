@@ -74,6 +74,11 @@ impl Windows {
         std::time::Duration::from_millis(16)
     }
 
+    /// Pixel width of the phone, for cropping the canvas to the screen.
+    pub fn view_width(&self) -> i32 {
+        hub::screen().0
+    }
+
     pub fn real_scale(&self) -> f32 {
         hub::scale()
     }

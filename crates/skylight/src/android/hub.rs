@@ -47,6 +47,7 @@ pub enum Cmd {
 struct Inner {
     cmds: Vec<Cmd>,
     actions: Vec<String>,
+    phone: Vec<String>,
     island: Frame,
     settings: Frame,
     hit: (i32, i32, i32, i32),
@@ -68,6 +69,7 @@ impl Default for Inner {
         Self {
             cmds: vec![],
             actions: vec![],
+            phone: vec![],
             island: Frame::default(),
             settings: Frame::default(),
             hit: (0, 0, 0, 0),
@@ -90,6 +92,12 @@ static HUB: OnceLock<Mutex<Inner>> = OnceLock::new();
 static STARTED: AtomicBool = AtomicBool::new(false);
 static TYPING: AtomicBool = AtomicBool::new(false);
 static SETTINGS: AtomicBool = AtomicBool::new(false);
+static PAUSED: AtomicBool = AtomicBool::new(false);
+static OVERLAY: AtomicBool = AtomicBool::new(false);
+static ISLAND: AtomicBool = AtomicBool::new(false);
+static INSET_TOP: AtomicU32 = AtomicU32::new(0);
+static INSET_BOTTOM: AtomicU32 = AtomicU32::new(0);
+static UPDATE: Mutex<String> = Mutex::new(String::new());
 static GEN: AtomicU32 = AtomicU32::new(1);
 
 fn hub() -> &'static Mutex<Inner> {
@@ -114,10 +122,62 @@ pub fn screen() -> (i32, i32, f32) {
 }
 
 pub fn scale() -> f32 {
+    let (w, _, density) = screen();
+    // Cap software raster cost. The island card is 460 DIPs, so this still
+    // fills a phone once the canvas is cropped to the screen.
+    let card = ((w as f32) - 16.0 * density.min(2.0)) / 460.0;
+    density.min(2.0).min(card.max(1.0)).clamp(1.0, 2.0)
+}
+
+pub fn portrait() -> bool {
     let (w, h, density) = screen();
-    let by_width = w as f32 / 820.0;
-    let by_settings = h as f32 / 600.0;
-    density.min(by_width).min(by_settings).clamp(0.5, 4.0)
+    h > w || (w as f32) / density.max(0.5) < 640.0
+}
+
+pub fn settings_dips() -> (f32, f32) {
+    let (w, h, _) = screen();
+    let s = scale().max(1.0);
+    let top = INSET_TOP.load(Relaxed) as i32;
+    let bottom = INSET_BOTTOM.load(Relaxed) as i32;
+    let tall = (h - top - bottom).max(480);
+    ((w as f32 / s).max(320.0), (tall as f32 / s).max(480.0))
+}
+
+pub fn set_insets(top: i32, bottom: i32) {
+    INSET_TOP.store(top.max(0) as u32, Relaxed);
+    INSET_BOTTOM.store(bottom.max(0) as u32, Relaxed);
+}
+
+pub fn set_phone(overlay: bool, island: bool) {
+    OVERLAY.store(overlay, Relaxed);
+    ISLAND.store(island, Relaxed);
+}
+
+pub fn overlay() -> bool {
+    OVERLAY.load(Relaxed)
+}
+
+pub fn island_on() -> bool {
+    ISLAND.load(Relaxed)
+}
+
+pub fn set_update_note(note: String) {
+    *UPDATE.lock().unwrap() = note;
+}
+
+pub fn update_note() -> String {
+    UPDATE.lock().unwrap().clone()
+}
+
+pub fn paused() -> bool {
+    PAUSED.load(Relaxed)
+}
+
+pub fn set_paused(on: bool) {
+    PAUSED.store(on, Relaxed);
+    if !on {
+        push(Cmd::Screen { width: screen().0, height: screen().1, density: screen().2 });
+    }
 }
 
 pub fn push(cmd: Cmd) {
@@ -140,7 +200,17 @@ pub fn set_wake(wake: Arc<dyn Fn() + Send + Sync>) {
 }
 
 pub fn action(what: impl Into<String>) {
-    hub().lock().unwrap().actions.push(what.into());
+    let what = what.into();
+    let mut h = hub().lock().unwrap();
+    if what.starts_with("android:") {
+        h.phone.push(what);
+    } else {
+        h.actions.push(what);
+    }
+}
+
+pub fn take_phone() -> String {
+    hub().lock().unwrap().phone.drain(..).collect::<Vec<_>>().join("\n")
 }
 
 pub fn take_actions() -> String {
@@ -181,6 +251,21 @@ pub fn frame(settings: bool) -> Frame {
     if settings { h.settings.clone() } else { h.island.clone() }
 }
 
+/// Size and generation without copying the pixels.
+pub fn frame_meta(settings: bool) -> (u16, u16, u64) {
+    let h = hub().lock().unwrap();
+    let frame = if settings { &h.settings } else { &h.island };
+    (frame.width, frame.height, frame.gen)
+}
+
+pub fn copy_frame(settings: bool, into: &mut [u8]) -> usize {
+    let h = hub().lock().unwrap();
+    let frame = if settings { &h.settings } else { &h.island };
+    let n = frame.pixels.len().min(into.len());
+    into[..n].copy_from_slice(&frame.pixels[..n]);
+    n
+}
+
 pub fn set_hit(hit: (i32, i32, i32, i32)) {
     hub().lock().unwrap().hit = hit;
 }
@@ -216,8 +301,27 @@ pub fn settings_open() -> bool {
 }
 
 pub fn set_media(now: MediaNow) {
-    hub().lock().unwrap().media = now;
-    crate::sources::media::publish();
+    let same = {
+        let mut h = hub().lock().unwrap();
+        let mut now = now;
+        if now.art.is_none() && h.media.title == now.title && h.media.artist == now.artist {
+            now.art = h.media.art.clone();
+        }
+        let same = h.media.title == now.title
+            && h.media.artist == now.artist
+            && h.media.app == now.app
+            && h.media.playing == now.playing
+            && h.media.live == now.live
+            && (h.media.position - now.position).abs() < 0.8
+            && h.media.art.as_ref().map(|a| a.pixels.len()) == now.art.as_ref().map(|a| a.pixels.len());
+        if !same {
+            h.media = now;
+        }
+        same
+    };
+    if !same {
+        crate::sources::media::publish();
+    }
 }
 
 pub fn media() -> MediaNow {

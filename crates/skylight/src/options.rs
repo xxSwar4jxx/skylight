@@ -786,6 +786,21 @@ impl App {
                 }
             }
             Page::General => {
+                #[cfg(target_os = "android")]
+                {
+                    items.push(Item::Head("Android"));
+                    if !crate::android::hub::overlay() {
+                        items.push(Item::Row(Row::new("Allow the island over other apps", End::More, Pick::Phone(0))));
+                    }
+                    let island = if crate::android::hub::island_on() { "Stop the island" } else { "Start the island" };
+                    items.push(Item::Row(Row::new(island, End::Nothing, Pick::Phone(1))));
+                    items.push(Item::Row(Row::new("Check for updates", End::More, Pick::Phone(2))));
+                    items.push(Item::Row(Row::new("Update", End::More, Pick::Phone(3))));
+                    let note = crate::android::hub::update_note();
+                    if !note.is_empty() {
+                        items.push(Item::Hint(note));
+                    }
+                }
                 items.push(on(tr(STARTUP), autostart::enabled(), Pick::Start, ""));
                 // Linux has no way to keep a window out of screenshots.
                 #[cfg(any(windows, target_os = "macos"))]
@@ -1651,6 +1666,17 @@ impl App {
             Pick::Updates => c.updates ^= true,
             Pick::Sponsor => launch::web(SPONSOR),
             Pick::Quit => os::quit(),
+            Pick::Phone(what) => {
+                #[cfg(target_os = "android")]
+                crate::android::hub::action(match what {
+                    0 => "android:overlay",
+                    1 => "android:island",
+                    2 => "android:update-check",
+                    _ => "android:update-install",
+                });
+                #[cfg(not(target_os = "android"))]
+                let _ = what;
+            }
         }
         // A change on top of a custom theme makes it no longer that theme.
         if !restores && self.config.active_custom == before.active_custom && self.config.theme != before.theme {

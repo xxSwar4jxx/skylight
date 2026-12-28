@@ -401,23 +401,36 @@ pub(super) fn listen() -> Result<()> {
             a.follow_keys();
             Ok(())
         }));
-        if !screens.moving || Instant::now() >= due_at {
+        if hub::paused() {
+            // Screen off: wait until something wakes us.
+        } else if screens.moving && Instant::now() >= due_at {
             report(with(|a| a.draw(&mut screens)));
             last = Instant::now();
             let pace = frame * with(|a| a.pace(&screens, frame)).unwrap_or(1);
             due_at = (due_at + pace).max(last + pace / 2);
             frame = with(|a| a.windows.frame()).unwrap_or(frame);
+        } else if !screens.moving {
+            // One draw after the last change, then sleep until input, a timer, or news.
+            report(with(|a| a.draw(&mut screens)));
         }
         let wait = with(|a| {
             let next = a.host.timers.borrow().values().map(|t| t.1).min();
             let next = next.map(|t| t.saturating_duration_since(Instant::now()));
-            let beat = screens.moving.then(|| due_at.saturating_duration_since(Instant::now()));
+            let beat = (!hub::paused() && screens.moving).then(|| due_at.saturating_duration_since(Instant::now()));
             (next.into_iter().chain(beat).min(), a.host.news.as_raw_fd())
         });
-        if let Some((time, news)) = wait {
-            sleep(news, time.or(Some(Duration::from_millis(16))));
+        if hub::paused() {
+            if let Some((_, news)) = wait {
+                sleep(news, Some(Duration::from_millis(500)));
+            } else {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        } else if let Some((time, news)) = wait {
+            // Idle: sleep until the next timer or a wake, never a 16 ms poll.
+            let idle = (!screens.moving).then_some(Duration::from_millis(400));
+            sleep(news, time.or(idle));
         } else {
-            std::thread::sleep(Duration::from_millis(16));
+            std::thread::sleep(Duration::from_millis(if screens.moving { 16 } else { 400 }));
         }
     }
     crate::drag::tidy();

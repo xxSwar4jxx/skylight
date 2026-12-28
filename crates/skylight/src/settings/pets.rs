@@ -27,7 +27,7 @@ const COLOUR: [(f32, f32); 3] = [(0.0, 0.44), (0.55, 0.16), (1.0, 0.27)];
 impl Pane {
     fn new(ui: &Ui, put: &ContainerVisual) -> Result<Self> {
         let c = &ui.c;
-        let size = (W - INSET * 2.0, STAGE - 14.0);
+        let size = (content_w() - INSET * 2.0, STAGE - 14.0);
         let outline = c.CreateRoundedRectangleGeometry()?;
         outline.SetSize(ui.v2((size.0 - 1.0, size.1 - 1.0)))?;
         outline.SetCornerRadius(ui.v2((22.0, 22.0)))?;
@@ -102,9 +102,9 @@ impl Settings {
         }
         let Some(shows) = &mut self.pet else { return Ok(()) };
         shows.thumb.go(ui, Some(chosen))?;
-        shows.pane.root.SetOffset(ui.v3((X + INSET + 0.5, y + 0.5)))?;
+        shows.pane.root.SetOffset(ui.v3((content_x() + INSET + 0.5, y + 0.5)))?;
         let high = dot * ROWS as f32 / ui.scale;
-        let to = ui.v3((X + INSET + STANDS, y + (STAGE - 14.0 - high) / 2.0));
+        let to = ui.v3((content_x() + INSET + STANDS, y + (STAGE - 14.0 - high) / 2.0));
         shows.place.SetOffset(Vector3 { x: to.x.round(), y: to.y.round(), z: 0.0 })?;
         if shows.now.replace((animal, ui.motion)) != Some((animal, ui.motion)) {
             shows.pane.tint(animal.map_or(NOBODY, Animal::tint))?;
@@ -120,7 +120,7 @@ impl Settings {
     /// drawn here itself, as it moves.
     pub(super) fn draw_stage(&self, c: &Canvas, now: Option<Animal>, names: &[(Animal, String)], y: f32) -> Result<()> {
         let shown = self.presented().and_then(|p| p.0);
-        let stage = (X + INSET, y + INSET, W - INSET * 2.0, STAGE - 14.0);
+        let stage = (content_x() + INSET, y + INSET, content_w() - INSET * 2.0, STAGE - 14.0);
         let tint = shown.map_or(NOBODY, Animal::tint);
         let middle = (stage.0 + STANDS + 40.0, stage.1 + stage.3 / 2.0);
         glow(c, middle, 52.0, tint, 0.05)?;
@@ -194,13 +194,13 @@ pub(super) fn nickname(names: &[(Animal, String)], pet: Animal) -> Option<&str> 
 pub(super) fn naming(y: f32, name: Option<&str>) -> (Area, &'static str) {
     let text = if name.is_some() { "Rename" } else { "Give it a name" };
     let w = units(tr(text)) * 6.8 + 24.0;
-    ((X + W - INSET * 2.0 - w + 4.0, y + INSET + 26.0, w, 27.0), text)
+    ((content_x() + content_w() - INSET * 2.0 - w + 4.0, y + INSET + 26.0, w, 27.0), text)
 }
 
 /// Where a tile is, with its name, in an item that starts at `y`.
 pub(super) fn pet_tile(y: f32, n: usize) -> Area {
-    let x = X + INSET + (n % PETS) as f32 * (PET.0 + 10.0);
-    (x, y + INSET + STAGE + (n / PETS) as f32 * (ANIMAL + 10.0), PET.0, ANIMAL)
+    let x = content_x() + INSET + (n % pets_n()) as f32 * (pet_size().0 + 10.0);
+    (x, y + INSET + STAGE + (n / pets_n()) as f32 * (ANIMAL + 10.0), pet_size().0, ANIMAL)
 }
 
 /// `shown` is the one that is pointed at or else chosen.

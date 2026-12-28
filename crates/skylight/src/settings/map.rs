@@ -72,7 +72,15 @@ pub(super) fn tabs(page: Page) -> &'static [(Page, &'static str)] {
 /// Where each tab is. They end beside the button to close.
 pub(super) fn tab_areas(page: Page) -> Vec<Area> {
     let widths: Vec<f32> = tabs(page).iter().map(|t| units(tr(t.1)) * 7.4 + 28.0).collect();
-    let mut x = CLOSE.0 - 12.0 - widths.iter().sum::<f32>();
+    if phone() {
+        let mut x = 12.0;
+        return widths.into_iter().map(|w| {
+            let area = (x, tabs_y(), w, TABS_H);
+            x += w;
+            area
+        }).collect();
+    }
+    let mut x = close_box().0 - 12.0 - widths.iter().sum::<f32>();
     widths.into_iter().map(|w| { x += w; (x - w, TABS_AT, w, TABS_H) }).collect()
 }
 
@@ -89,14 +97,14 @@ mod tests {
         }
         // All but the quick menu, the search, and the studio with its editor.
         assert_eq!(all.len(), if cfg!(windows) { 23 } else { 22 });
-        assert!(SIDE_Y + SECTIONS.len() as f32 * TAB < SIZE.1);
+        assert!(side_y() + SECTIONS.len() as f32 * TAB < size().1);
     }
 
     #[test]
     fn tabs_leave_room_for_the_title() {
         for s in &SECTIONS {
             let areas = tab_areas(s.tabs[0].0);
-            assert!(areas.first().is_none_or(|a| a.0 >= X + units(s.name) * 13.0), "{}", s.name);
+            assert!(areas.first().is_none_or(|a| a.0 >= content_x() + units(s.name) * 13.0), "{}", s.name);
             assert!(areas.windows(2).all(|a| (a[0].0 + a[0].2 - a[1].0).abs() < 0.01));
         }
     }

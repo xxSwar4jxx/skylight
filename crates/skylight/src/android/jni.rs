@@ -86,16 +86,36 @@ pub extern "system" fn Java_app_skylight_Engine_frame(env: JNIEnv, _: JClass, se
 }
 
 #[no_mangle]
+pub extern "system" fn Java_app_skylight_Engine_pause(_: JNIEnv, _: JClass, on: jboolean) {
+    hub::set_paused(on != 0);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_skylight_Engine_insets(_: JNIEnv, _: JClass, top: jint, bottom: jint) {
+    hub::set_insets(top, bottom);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_skylight_Engine_phone(_: JNIEnv, _: JClass, overlay: jboolean, island: jboolean) {
+    hub::set_phone(overlay != 0, island != 0);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_skylight_Engine_updateNote(mut env: JNIEnv, _: JClass, note: JString) {
+    hub::set_update_note(text(&mut env, &note));
+}
+
+#[no_mangle]
 pub extern "system" fn Java_app_skylight_Engine_frameSize(env: JNIEnv, _: JClass, settings: jboolean) -> jni::sys::jintArray {
-    let frame = hub::frame(settings != 0);
+    let (width, height, gen) = hub::frame_meta(settings != 0);
     let out = env.new_int_array(3).unwrap();
-    let _ = env.set_int_array_region(&out, 0, &[frame.width as i32, frame.height as i32, frame.gen as i32]);
+    let _ = env.set_int_array_region(&out, 0, &[width as i32, height as i32, gen as i32]);
     out.into_raw()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_app_skylight_Engine_frameGen(_: JNIEnv, _: JClass, settings: jboolean) -> jlong {
-    hub::frame(settings != 0).gen as jlong
+    hub::frame_meta(settings != 0).2 as jlong
 }
 
 #[no_mangle]
@@ -124,6 +144,11 @@ pub extern "system" fn Java_app_skylight_Engine_shown(_: JNIEnv, _: JClass) -> j
 #[no_mangle]
 pub extern "system" fn Java_app_skylight_Engine_actions(env: JNIEnv, _: JClass) -> jstring {
     env.new_string(hub::take_actions()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_skylight_Engine_phoneActions(env: JNIEnv, _: JClass) -> jstring {
+    env.new_string(hub::take_phone()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]

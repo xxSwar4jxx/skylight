@@ -63,7 +63,7 @@ impl Settings {
     }
 
     pub(super) fn draw_studio_bar(&self, c: &Canvas, back: Page, action: Option<&(&'static str, Pick)>, y: f32) -> Result<()> {
-        let back_area = (X + 6.0, y + 7.0, 82.0, 30.0);
+        let back_area = (content_x() + 6.0, y + 7.0, 82.0, 30.0);
         let over_back = self.spot().is_some_and(|at| inside(back_area, at));
         let ink = if over_back { 1.0 } else { 0.72 };
         icon(c, &icons::BACK, (back_area.0 + 10.0, back_area.1 + 15.0), 15.0, ink)?;
@@ -75,7 +75,7 @@ impl Settings {
         c.text.draw(c.dc, back_label, style(13.5, 560.0, Align::Left), (back_area.0 + 22.0, back_area.1, 60.0, 30.0), &c.white(ink)?)?;
         if let Some((label, _)) = action {
             let w = wide(label);
-            let area = (X + W - INSET - w, y + 6.0, w, 32.0);
+            let area = (content_x() + content_w() - INSET - w, y + 6.0, w, 32.0);
             let over = self.spot().is_some_and(|at| inside(area, at));
             c.pill(area, &c.color(if over { (0.2, 0.61, 1.0) } else { BLUE }, 1.0)?);
             c.text.draw(c.dc, label, style(13.5, 620.0, Align::Center), area, &c.white(1.0)?)?;
@@ -84,7 +84,7 @@ impl Settings {
     }
 
     pub(super) fn draw_custom_row(&self, ui: &Ui, c: &Canvas, theme: &CustomTheme, active: bool, y: f32) -> Result<()> {
-        let thumb_area = (X + INSET, y + 10.0, 74.0, 52.0);
+        let thumb_area = (content_x() + INSET, y + 10.0, 74.0, 52.0);
         let thumb = self
             .custom_thumbs
             .get(&theme.id)
@@ -140,7 +140,7 @@ impl Settings {
     }
 
     pub(super) fn draw_preview(&self, ui: &Ui, c: &Canvas, theme: &CustomTheme, y: f32) -> Result<()> {
-        let box_area = (X + INSET, y + 12.0, W - INSET * 2.0, PREVIEW_H - 24.0);
+        let box_area = (content_x() + INSET, y + 12.0, content_w() - INSET * 2.0, PREVIEW_H - 24.0);
         let bg = self
             .custom_thumbs
             .get("__draft__")
@@ -225,9 +225,9 @@ impl Settings {
     pub(super) fn draw_rename_field(&self, c: &Canvas, target: &Named, name: &str, y: f32) -> Result<()> {
         let editing = self.rename_edit.as_ref().filter(|(t, _)| t == target);
         let shown = editing.map_or(name, |(_, s)| s.as_str());
-        self.draw_input(c, (X + INSET, y + 10.0, W - INSET * 2.0 - 96.0, 34.0), shown, editing.is_some())?;
+        self.draw_input(c, (content_x() + INSET, y + 10.0, content_w() - INSET * 2.0 - 96.0, 34.0), shown, editing.is_some())?;
 
-        let btn = (X + W - INSET - 84.0, y + 12.0, 84.0, 30.0);
+        let btn = (content_x() + content_w() - INSET - 84.0, y + 12.0, 84.0, 30.0);
         let over = self.spot().is_some_and(|at| inside(btn, at));
         c.card(btn, 8.0, &if editing.is_some() { c.color(BLUE, 0.9)? } else { c.white(if over { 0.2 } else { 0.12 })? });
         c.text.draw(c.dc, if editing.is_some() { tr("Editing") } else { tr("Rename") }, style(13.0, 580.0, Align::Center), btn, &c.white(1.0)?)
@@ -257,7 +257,7 @@ impl Settings {
 
     pub(super) fn draw_delete_modal(&self, c: &Canvas) -> Result<()> {
         // Backdrop dims the underlying settings UI.
-        c.card((0.0, 0.0, SIZE.0, SIZE.1), 0.0, &c.color((0.0, 0.0, 0.0), 0.58)?);
+        c.card((0.0, 0.0, size().0, size().1), 0.0, &c.color((0.0, 0.0, 0.0), 0.58)?);
         let (card, cancel, delete) = modal_layout();
         c.card((card.0, card.1 + 6.0, card.2, card.3), 18.0, &c.color((0.0, 0.0, 0.0), 0.4)?);
         c.card(card, 16.0, &c.color((0.145, 0.145, 0.16), 1.0)?);
@@ -301,7 +301,8 @@ impl Settings {
 
 /// Centered delete confirmation modal card and its Cancel / Delete buttons.
 pub(super) fn modal_layout() -> (Area, Area, Area) {
-    let card = ((SIZE.0 - MODAL.0) / 2.0, (SIZE.1 - MODAL.1) / 2.0, MODAL.0, MODAL.1);
+    let wide = MODAL.0.min(size().0 - 24.0);
+    let card = ((size().0 - wide) / 2.0, (size().1 - MODAL.1) / 2.0, wide, MODAL.1);
     let btn_w = 112.0;
     let btn_h = 36.0;
     let gap = 14.0;
@@ -316,7 +317,7 @@ pub(super) fn modal_layout() -> (Area, Area, Area) {
 pub(super) fn custom_row_buttons(theme: &CustomTheme, active: bool, y: f32) -> Vec<(Area, Pick, &'static str, bool)> {
     let h = 28.0;
     let by = y + (CUSTOM_ROW_H - h) / 2.0;
-    let mut right = X + W - INSET;
+    let mut right = content_x() + content_w() - INSET;
     let mut out = vec![];
     // Trash delete icon button (red).
     let del = (right - 30.0, by, 30.0, h);

@@ -19,7 +19,7 @@ pub(super) struct OpenList<'a> {
 /// The button of a list, in an item that starts at `y`, and the open list.
 pub(super) fn list_areas(options: &[impl AsRef<str>], y: f32) -> (Area, Area) {
     let w = options.iter().map(|o| units(o.as_ref()) * 7.3).fold(0.0, f32::max) + 60.0;
-    let button = (X + W - INSET - w, y + 8.0, w, 30.0);
+    let button = (content_x() + content_w() - INSET - w, y + 8.0, w, 30.0);
     (button, (button.0, button.1 + button.3 + 5.0, w, OPTION * options.len() as f32 + 10.0))
 }
 
@@ -29,7 +29,7 @@ impl Settings {
         let Item::List { options, at, what, .. } = item else { return None };
         let mut area = list_areas(options, r.start).1;
         // A long one moves up, so that its end stays in the window.
-        area.1 = area.1.min(self.scroll + SIZE.1 - area.3 - 12.0).max(self.scroll + PAGE.1 + 4.0);
+        area.1 = area.1.min(self.scroll + size().1 - area.3 - 12.0).max(self.scroll + page_box().1 + 4.0);
         let line = |n: usize| (area.0, area.1 + 5.0 + n as f32 * OPTION, area.2, OPTION);
         let over = self.spot().and_then(|at| (0..options.len()).find(|n| inside(line(*n), at)));
         Some(OpenList { options, at: *at, what: *what, area, over })
@@ -75,8 +75,8 @@ mod tests {
     #[test]
     fn a_list_opens_below_its_button_and_stays_on_the_page() {
         for options in [vec!["Khmer (ខ្មែរ)", "English", "Chinese (简体中文)", "Turkish (Türkçe)"], vec!["简体中文", "English"]] {
-            let (button, open) = list_areas(&options, HEAD_Y);
-            assert!(button.0 >= X + 200.0 && button.0 + button.2 <= X + W - INSET);
+            let (button, open) = list_areas(&options, head_y());
+            assert!(button.0 >= content_x() + 200.0 && button.0 + button.2 <= content_x() + content_w() - INSET);
             assert!(open.1 >= button.1 + button.3 && (open.0, open.2) == (button.0, button.2));
             assert!(open.3 >= OPTION * options.len() as f32);
         }

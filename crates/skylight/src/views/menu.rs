@@ -270,6 +270,8 @@ pub enum Pick {
     /// Opens the page where people can sponsor the project.
     Sponsor,
     Quit,
+    /// Android shell: 0 overlay permission, 1 start or stop the island, 2 check, 3 install.
+    Phone(u8),
     /// Where the system lets an app notify without a pop-up.
     #[cfg_attr(not(windows), allow(dead_code))]
     Popups,

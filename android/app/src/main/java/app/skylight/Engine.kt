@@ -21,6 +21,7 @@ object Engine {
     external fun settingsOpen(): Boolean
     external fun shown(): Boolean
     external fun actions(): String
+    external fun phoneActions(): String
     external fun setMedia(
         title: String,
         artist: String,
@@ -43,4 +44,8 @@ object Engine {
     external fun device(name: String, on: Boolean, percent: Int)
     external fun shelf(text: String)
     external fun picture(path: String)
+    external fun pause(on: Boolean)
+    external fun insets(top: Int, bottom: Int)
+    external fun phone(overlay: Boolean, island: Boolean)
+    external fun updateNote(note: String)
 }

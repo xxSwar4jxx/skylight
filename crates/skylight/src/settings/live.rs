@@ -220,7 +220,7 @@ fn gone(part: &Part, below: &ContainerVisual, above: &ContainerVisual) -> Result
 }
 
 fn want(item: &Item, r: &Range<f32>) -> Option<(String, Want)> {
-    let right = X + W - INSET;
+    let right = content_x() + content_w() - INSET;
     let middle = (r.start + r.end) / 2.0;
     match item {
         Item::Row(Row { end: End::Switch(on), label, .. }) => {
@@ -248,7 +248,7 @@ pub(super) fn colourful(what: Slide) -> bool {
 /// Where each option of a choice is.
 pub(super) fn choice_areas(options: &[&str], middle: f32) -> Vec<Area> {
     let widths = parts(options);
-    let mut x = X + W - INSET - widths.iter().sum::<f32>();
+    let mut x = content_x() + content_w() - INSET - widths.iter().sum::<f32>();
     widths.into_iter().map(|w| { x += w; (x - w, middle - 15.0, w, 30.0) }).collect()
 }
 

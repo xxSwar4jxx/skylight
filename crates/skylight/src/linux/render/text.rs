@@ -44,12 +44,24 @@ impl Fonts {
     fn database(&self) -> &fontdb::Database {
         self.system.get_or_init(|| {
             let mut db = fontdb::Database::new();
+            #[cfg(not(target_os = "android"))]
             db.load_system_fonts();
             #[cfg(target_os = "android")]
             {
-                db.load_fonts_dir("/system/fonts");
-                db.load_fonts_dir("/system/product/fonts");
-                db.load_fonts_dir("/product/fonts");
+                // Loading every face under /system/fonts stalls the first frame
+                // for a long time. These cover Latin, CJK and emoji.
+                for path in [
+                    "/system/fonts/Roboto-Regular.ttf",
+                    "/system/fonts/RobotoStatic-Regular.ttf",
+                    "/system/fonts/NotoSans-Regular.ttf",
+                    "/system/fonts/NotoSansCJK-Regular.ttc",
+                    "/system/fonts/NotoSansCJKsc-Regular.otf",
+                    "/system/fonts/NotoColorEmoji.ttf",
+                    "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+                    "/system/fonts/DroidSansFallback.ttf",
+                ] {
+                    let _ = db.load_font_file(path);
+                }
             }
             db
         })

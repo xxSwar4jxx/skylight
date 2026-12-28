@@ -37,3 +37,6 @@ opt-level = 3
 
 [profile.release.package.skylight-compose]
 opt-level = 3
+
+[profile.release.package.skylight]
+opt-level = 3

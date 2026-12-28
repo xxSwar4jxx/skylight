@@ -52,13 +52,45 @@ class IslandService : Service() {
     private var lastCalendar = 0L
     private var typing = false
     private var picking = false
+    private var screenOn = true
+    private var quiet = 0
+    private var lastPulse = 0L
+    private var lastDevices = 0L
+    private var lastMediaKey = ""
 
     private val tick = object : Runnable {
         override fun run() {
-            pulse()
-            blit()
+            if (!screenOn) return
+            val now = System.currentTimeMillis()
+            if (now - lastPulse > 1000) {
+                lastPulse = now
+                pulse()
+            }
+            val changed = blit()
             drain()
-            handler.postDelayed(this, 16)
+            quiet = if (changed) 0 else quiet + 1
+            handler.postDelayed(this, if (quiet < 8) 16 else 250)
+        }
+    }
+
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenOn = false
+                    handler.removeCallbacks(tick)
+                    Engine.pause(true)
+                    visual?.visibility = View.GONE
+                    touch?.visibility = View.GONE
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    screenOn = true
+                    Engine.pause(false)
+                    quiet = 0
+                    handler.removeCallbacks(tick)
+                    handler.post(tick)
+                }
+            }
         }
     }
 
@@ -149,6 +181,11 @@ class IslandService : Service() {
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         }
         registerReceiver(receiver, filter)
+        registerReceiver(screen, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        })
         handler.post(tick)
     }
 
@@ -164,6 +201,8 @@ class IslandService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
+        try { unregisterReceiver(screen) } catch (_: Exception) {}
+        Engine.pause(false)
         listOf(visual, touch, field).forEach { view ->
             view?.let { try { windows.removeView(it) } catch (_: Exception) {} }
         }
@@ -207,11 +246,19 @@ class IslandService : Service() {
         Engine.picture(dest.absolutePath)
     }
 
+    private var lastScreen = 0
+
     private fun pulse() {
         val metrics = resources.displayMetrics
-        Engine.screen(metrics.widthPixels, metrics.heightPixels, metrics.density)
+        val screenKey = metrics.widthPixels * 31 + metrics.heightPixels
+        if (screenKey != lastScreen) {
+            lastScreen = screenKey
+            Engine.screen(metrics.widthPixels, metrics.heightPixels, metrics.density)
+        }
         val now = media.read(listener != null)
-        val art = now.art
+        val key = "${now.title}|${now.artist}|${now.player}|${now.playing}|${now.live}|${now.art?.width}|${now.art?.height}"
+        val art = if (key != lastMediaKey) now.art else null
+        if (key != lastMediaKey) lastMediaKey = key
         val pixels = art?.let { rgba(it) }
         Engine.setMedia(
             now.title, now.artist, now.player, now.playing, now.position.toFloat(), now.length.toFloat(),
@@ -235,45 +282,56 @@ class IslandService : Service() {
             lastCalendar = clock
             sendCalendar()
         }
-        connectedDevices()
+        if (clock - lastDevices > 5_000) {
+            lastDevices = clock
+            connectedDevices()
+        }
     }
 
-    private fun blit() {
-        val view = visual ?: return
-        view.blit()
+    private fun blit(): Boolean {
+        val view = visual ?: return false
+        val changed = view.blit()
         val size = Engine.frameSize(false)
-        val width = size.getOrElse(0) { 0 }
-        val height = size.getOrElse(1) { 0 }
-        if (width > 0 && height > 0) {
-            visualParams?.let {
-                if (it.width != width || it.height != height) {
-                    it.width = width
-                    it.height = height
-                    try { windows.updateViewLayout(view, it) } catch (_: Exception) {}
-                }
-            }
-        }
+        val canvasW = size.getOrElse(0) { 0 }
         val hit = Engine.hit()
-        val touchView = touch ?: return
-        val params = touchParams ?: return
+        val touchView = touch ?: return changed
+        val params = touchParams ?: return changed
+        val visualBox = visualParams ?: return changed
         val shown = Engine.shown() && hit.getOrElse(2) { 0 } > 0 && hit.getOrElse(3) { 0 } > 0
         touchView.visibility = if (shown) View.VISIBLE else View.GONE
         view.visibility = if (Engine.shown()) View.VISIBLE else View.GONE
-        if (shown) {
+        if (shown && canvasW > 0) {
             val metrics = resources.displayMetrics
-            val left = ((metrics.widthPixels - width) / 2) + hit[0]
-            params.x = left
-            params.y = hit[1]
-            params.width = hit[2]
-            params.height = hit[3]
-            touchView.originX = hit[0]
-            touchView.originY = hit[1]
-            try { windows.updateViewLayout(touchView, params) } catch (_: Exception) {}
+            val left = ((metrics.widthPixels - canvasW) / 2) + hit[0]
+            val width = hit[2].coerceAtLeast(1)
+            val height = hit[3].coerceAtLeast(1)
+            if (visualBox.x != left || visualBox.y != hit[1] || visualBox.width != width || visualBox.height != height) {
+                visualBox.gravity = Gravity.TOP or Gravity.START
+                visualBox.x = left
+                visualBox.y = hit[1]
+                visualBox.width = width
+                visualBox.height = height
+                view.crop = true
+                view.originX = hit[0]
+                view.originY = hit[1]
+                try { windows.updateViewLayout(view, visualBox) } catch (_: Exception) {}
+            }
+            if (params.x != left || params.y != hit[1] || params.width != width || params.height != height) {
+                params.gravity = Gravity.TOP or Gravity.START
+                params.x = left
+                params.y = hit[1]
+                params.width = width
+                params.height = height
+                touchView.crop = true
+                touchView.originX = hit[0]
+                touchView.originY = hit[1]
+                try { windows.updateViewLayout(touchView, params) } catch (_: Exception) {}
+            }
         }
         val nowTyping = Engine.typing() && !Engine.settingsOpen()
         if (nowTyping != typing) {
             typing = nowTyping
-            val edit = field ?: return
+            val edit = field ?: return changed
             edit.visibility = if (nowTyping) View.VISIBLE else View.GONE
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             if (nowTyping) {
@@ -287,6 +345,7 @@ class IslandService : Service() {
             val intent = Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(intent)
         }
+        return changed
     }
 
     private fun drain() {
@@ -451,7 +510,7 @@ class IslandService : Service() {
             flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.TOP or Gravity.START
         }
     }
 

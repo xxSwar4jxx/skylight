@@ -67,30 +67,117 @@ const ENTER: u32 = 0x0d;
 const BACK: u32 = 0x08;
 const DELETE: u32 = 0x2e;
 
-const SIZE: (f32, f32) = (820.0, 600.0);
-const SIDE: f32 = 196.0;
 const TAB: f32 = 44.0;
-const SIDE_Y: f32 = 108.0;
-/// The field to search in, above the sections.
-const FIND: Area = (10.0, 60.0, SIDE - 20.0, 34.0);
 /// The tabs of a section, beside its title.
 const TABS_AT: f32 = 17.0;
 const TABS_H: f32 = 32.0;
-const CLOSE: Area = (SIZE.0 - 44.0, 19.0, 28.0, 28.0);
 const PAD: f32 = 26.0;
-/// Where the page starts, and how wide it is.
-const X: f32 = SIDE + PAD;
-const W: f32 = SIZE.0 - SIDE - PAD * 2.0;
-const HEAD_Y: f32 = 66.0;
-/// What scrolls lies right of the side and below the title.
-const PAGE: (f32, f32) = (SIDE, HEAD_Y - 14.0);
 const INSET: f32 = 16.0;
 const SLIDER: f32 = 200.0;
-const TILES: usize = 5;
-const TILE: (f32, f32) = ((W - 2.0 * INSET - 12.0 * 4.0) / 5.0, 92.0);
-/// The same for the pets.
-const PETS: usize = 6;
-const PET: (f32, f32) = ((W - 2.0 * INSET - 10.0 * 5.0) / 6.0, 80.0);
+
+/// True on a phone held upright, where the desktop sidebar does not fit.
+pub(super) fn phone() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::hub::portrait()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        false
+    }
+}
+
+pub(super) fn size() -> (f32, f32) {
+    if phone() {
+        #[cfg(target_os = "android")]
+        {
+            return crate::android::hub::settings_dips();
+        }
+    }
+    (820.0, 600.0)
+}
+
+pub(super) fn side() -> f32 {
+    if phone() { 0.0 } else { 196.0 }
+}
+
+pub(super) fn side_y() -> f32 {
+    if phone() { 96.0 } else { 108.0 }
+}
+
+pub(super) fn find_box() -> Area {
+    if phone() {
+        (12.0, 96.0, size().0 - 24.0, 36.0)
+    } else {
+        (10.0, 60.0, side() - 20.0, 34.0)
+    }
+}
+
+pub(super) fn tabs_y() -> f32 {
+    if phone() { 142.0 } else { TABS_AT }
+}
+
+pub(super) fn close_box() -> Area {
+    (size().0 - 44.0, 19.0, 28.0, 28.0)
+}
+
+pub(super) fn content_x() -> f32 {
+    if phone() { 12.0 } else { side() + PAD }
+}
+
+pub(super) fn content_w() -> f32 {
+    size().0 - content_x() - if phone() { 12.0 } else { PAD }
+}
+
+pub(super) fn head_y() -> f32 {
+    if phone() { 190.0 } else { 66.0 }
+}
+
+pub(super) fn page_box() -> (f32, f32) {
+    (side(), head_y() - 14.0)
+}
+
+pub(super) fn tile_cols() -> usize {
+    if phone() { 2 } else { 5 }
+}
+
+pub(super) fn tile() -> (f32, f32) {
+    let n = tile_cols() as f32;
+    ((content_w() - 2.0 * INSET - 12.0 * (n - 1.0)) / n, if phone() { 108.0 } else { 92.0 })
+}
+
+pub(super) fn pets_n() -> usize {
+    if phone() { 3 } else { 6 }
+}
+
+pub(super) fn pet_size() -> (f32, f32) {
+    let n = pets_n() as f32;
+    ((content_w() - 2.0 * INSET - 10.0 * (n - 1.0)) / n, 80.0)
+}
+
+/// Horizontal offset of the phone section strip.
+static STRIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(super) fn strip() -> f32 {
+    f32::from_bits(STRIP.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub(super) fn set_strip(to: f32) {
+    STRIP.store(to.max(0.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(super) fn section_areas() -> Vec<Area> {
+    if !phone() {
+        return vec![];
+    }
+    let mut x = 12.0 - strip();
+    SECTIONS.iter().map(|s| {
+        let w = (s.name.len() as f32 * 8.2 + 28.0).max(84.0);
+        let area = (x, 52.0, w, 36.0);
+        x += w + 8.0;
+        area
+    }).collect()
+}
 const GREEN: (f32, f32, f32) = (0.19, 0.82, 0.35);
 const BLUE: (f32, f32, f32) = (0.04, 0.52, 1.0);
 const RED: (f32, f32, f32) = (1.0, 0.27, 0.23);
@@ -196,15 +283,15 @@ impl Item {
             Self::Guide(_) => GUIDE,
             Self::Themes { custom, .. } => {
                 let total = PRESETS.len() + custom.len() + 1;
-                INSET * 2.0 + (TILE.1 + 10.0) * total.div_ceil(TILES) as f32 - 10.0
+                INSET * 2.0 + (tile().1 + 10.0) * total.div_ceil(tile_cols()) as f32 - 10.0
             }
             Self::StudioBar { .. } => 44.0,
             Self::Shapes { .. } => SHAPE_H,
             Self::CustomRow { .. } => CUSTOM_ROW_H,
             Self::Preview(_) => PREVIEW_H,
             Self::RenameField { .. } => 54.0,
-            Self::Pets { .. } => INSET * 2.0 + STAGE + (ANIMAL + 10.0) * (Animal::ALL.len() + 1).div_ceil(PETS) as f32 - 10.0,
-            Self::Things => INSET * 2.0 + (PET.1 + 10.0) * Thing::ALL.len().div_ceil(PETS) as f32 - 10.0,
+            Self::Pets { .. } => INSET * 2.0 + STAGE + (ANIMAL + 10.0) * (Animal::ALL.len() + 1).div_ceil(pets_n()) as f32 - 10.0,
+            Self::Things => INSET * 2.0 + (pet_size().1 + 10.0) * Thing::ALL.len().div_ceil(pets_n()) as f32 - 10.0,
             _ => 46.0,
         }
     }
@@ -238,7 +325,10 @@ fn presses(item: &Item) -> bool {
 
 /// The section at a place on the side.
 fn beside(x: f32, y: f32) -> Option<usize> {
-    ((0.0..SIDE).contains(&x) && y >= SIDE_Y).then(|| ((y - SIDE_Y) / TAB) as usize).filter(|i| *i < SECTIONS.len())
+    if phone() {
+        return section_areas().into_iter().position(|a| inside(a, (x, y)));
+    }
+    ((0.0..side()).contains(&x) && y >= side_y()).then(|| ((y - side_y()) / TAB) as usize).filter(|i| *i < SECTIONS.len())
 }
 
 /// What a press can be dragged along, to choose where it is let go.
@@ -275,8 +365,8 @@ fn tiles(item: &Item, r: Range<f32>) -> Vec<(Area, Pick)> {
             .chain(custom.iter().map(|t| Pick::CustomTheme(t.id.clone())))
             .enumerate()
             .map(|(n, pick)| {
-                let tile = theme_tile_area(r.start, n);
-                ((tile.0, tile.1, tile.2, TILE.1), pick)
+                let area = theme_tile_area(r.start, n);
+                ((area.0, area.1, area.2, tile().1), pick)
             })
             .collect(),
         _ => vec![],
@@ -318,7 +408,7 @@ fn inside((x, y, w, h): Area, (px, py): (f32, f32)) -> bool {
 /// Where the main button of a guide is, with the quiet one under it.
 fn under(s: &Shown, y: f32) -> (Area, Area) {
     let top = y + drawing(s) + ART.1 + 14.0;
-    let centred = |w: f32, y, h| (X + (W - w) / 2.0, y, w, h);
+    let centred = |w: f32, y, h| (content_x() + (content_w() - w) / 2.0, y, w, h);
     (centred(wide(&s.main.text).max(250.0), top, MAIN_H), centred(s.other.as_ref().map_or(0.0, |b| wide(&b.text)), top + MAIN_H + 5.0, 28.0))
 }
 
@@ -329,14 +419,14 @@ fn drawing(s: &Shown) -> f32 {
 /// The buttons of an item that starts at `y`, and what each one does.
 fn buttons(item: &Item, y: f32) -> Vec<(Area, Pick)> {
     match item {
-        Item::Path(page) => vec![((X, y + 12.0, W, 28.0), Pick::Page(*page))],
+        Item::Path(page) => vec![((content_x(), y + 12.0, content_w(), 28.0), Pick::Page(*page))],
         Item::Link { button, .. } => {
             let w = wide(&button.text);
-            vec![((X + W - INSET - w, y + LINK / 2.0 - 17.0, w, 34.0), button.pick.clone())]
+            vec![((content_x() + content_w() - INSET - w, y + LINK / 2.0 - 17.0, w, 34.0), button.pick.clone())]
         }
         Item::Plugin(p) => {
             // The command has the whole width below, so that all of it is seen.
-            let right = X + W - INSET - if p.command.is_some() { SWITCH.0 + 10.0 } else { 0.0 };
+            let right = content_x() + content_w() - INSET - if p.command.is_some() { SWITCH.0 + 10.0 } else { 0.0 };
             let act = act(p, right, y);
             let right = act.as_ref().map_or(right, |a| a.0.0 - 6.0);
             let act = act.and_then(|(area, act)| if let Act::Do { pick, .. } = act { Some((area, pick.clone())) } else { None });
@@ -347,8 +437,8 @@ fn buttons(item: &Item, y: f32) -> Vec<(Area, Pick)> {
             let right = right - if gear.is_some() { 30.0 } else { 0.0 };
             let site = p.about.website.clone().filter(|_| !there).map(|w| ((right - 28.0, y + 10.0, 28.0, 28.0), Pick::PluginSite(w)));
             // The whole row switches it, or opens its settings if it has any.
-            let whole = (X, y, W, item.height());
-            let end = X + W - INSET - SWITCH.0;
+            let whole = (content_x(), y, content_w(), item.height());
+            let end = content_x() + content_w() - INSET - SWITCH.0;
             let switch = if set.is_some() || p.alone { (end - 8.0, y, SWITCH.0 + INSET + 8.0, 48.0) } else { whole };
             let turn = p.command.clone().map(|c| (switch, Pick::Plugin(p.id.clone(), c)));
             act.into_iter().chain(gear).chain(site).chain(turn).chain(set.map(|s| (whole, s))).collect()
@@ -356,7 +446,7 @@ fn buttons(item: &Item, y: f32) -> Vec<(Area, Pick)> {
         Item::Input { value, secret, target, .. } => {
             let Named::Plugin(id, field) = target else { return vec![] };
             let bin = *secret && !value.is_empty();
-            let right = X + W - INSET - if bin { 34.0 } else { 0.0 };
+            let right = content_x() + content_w() - INSET - if bin { 34.0 } else { 0.0 };
             let top = y + (item.height() - 34.0) / 2.0;
             let mut all = vec![((right - 236.0, top, 236.0, 34.0), Pick::PluginType(id.clone(), field.clone()))];
             if bin {
@@ -367,7 +457,7 @@ fn buttons(item: &Item, y: f32) -> Vec<(Area, Pick)> {
         Item::Guide(s) => {
             let back = s.step.before().map_or(Pick::Unguide, Pick::Guide);
             let (main, other) = under(s, y);
-            let mut all = vec![((X - 8.0, y - 6.0, 76.0, 30.0), back), (main, s.main.pick.clone())];
+            let mut all = vec![((content_x() - 8.0, y - 6.0, 76.0, 30.0), back), (main, s.main.pick.clone())];
             all.extend(s.other.as_ref().map(|b| (other, b.pick.clone())));
             all
         }
@@ -380,16 +470,16 @@ fn buttons(item: &Item, y: f32) -> Vec<(Area, Pick)> {
         Item::Shapes { options, .. } => {
             let gap = 6.0;
             let n = options.len() as f32;
-            let w = (W - INSET * 2.0 - gap * (n - 1.0)) / n;
+            let w = (content_w() - INSET * 2.0 - gap * (n - 1.0)) / n;
             options.iter().enumerate()
-                .map(|(i, o)| ((X + INSET + i as f32 * (w + gap), y + 6.0, w, SHAPE_H - 12.0), o.1.clone()))
+                .map(|(i, o)| ((content_x() + INSET + i as f32 * (w + gap), y + 6.0, w, SHAPE_H - 12.0), o.1.clone()))
                 .collect()
         }
         Item::StudioBar { back, action } => {
-            let mut all = vec![((X + 6.0, y + 7.0, 82.0, 30.0), Pick::Page(*back))];
+            let mut all = vec![((content_x() + 6.0, y + 7.0, 82.0, 30.0), Pick::Page(*back))];
             if let Some((label, pick)) = action {
                 let w = wide(label);
-                all.push(((X + W - INSET - w, y + 6.0, w, 32.0), pick.clone()));
+                all.push(((content_x() + content_w() - INSET - w, y + 6.0, w, 32.0), pick.clone()));
             }
             all
         }
@@ -401,7 +491,7 @@ fn buttons(item: &Item, y: f32) -> Vec<(Area, Pick)> {
         }
         Item::RenameField { target, .. } => {
             let w = 84.0;
-            let btn = (X + W - INSET - w, y + 12.0, w, 30.0);
+            let btn = (content_x() + content_w() - INSET - w, y + 12.0, w, 30.0);
             let pick = match target {
                 Named::Theme(id) => Pick::RenameCustom(id.clone()),
                 _ => Pick::RenameDraft,
@@ -506,17 +596,20 @@ pub struct Settings {
     half: Option<u16>,
     /// The draft's image, read once while its sliders move.
     draft_source: Option<(String, Vec<u8>, (u32, u32))>,
+    /// Finger drag that scrolls the page on a phone.
+    drag: Option<(f32, f32, f32)>,
+    dragged: bool,
 }
 
 impl Settings {
     pub fn open(ui: &Ui, proc: Proc, black: f32) -> Result<Self> {
         let root = ui.c.CreateContainerVisual()?;
-        root.SetSize(ui.v2(SIZE))?;
-        let glass = Glass::new(ui, SIZE, black)?;
+        root.SetSize(ui.v2(size()))?;
+        let glass = Glass::new(ui, size(), black)?;
         root.Children()?.InsertAtTop(&glass.root)?;
         let plain = |put: &ContainerVisual| -> Result<ContainerVisual> {
             let v = ui.c.CreateContainerVisual()?;
-            v.SetSize(ui.v2(SIZE))?;
+            v.SetSize(ui.v2(size()))?;
             put.Children()?.InsertAtTop(&v)?;
             Ok(v)
         };
@@ -530,20 +623,21 @@ impl Settings {
         let window = plain(&root)?;
         // What scrolled under the title is cut off.
         let edge = |v: f32| v * ui.scale;
-        window.SetClip(&ui.c.CreateInsetClipWithInsets(edge(SIDE), edge(PAGE.1), 0.0, edge(1.0))?)?;
+        window.SetClip(&ui.c.CreateInsetClipWithInsets(edge(side()), edge(page_box().1), 0.0, edge(1.0))?)?;
         let sheet = plain(&window)?;
         let (under, wash) = (plain(&sheet)?, drawn(&sheet, nothing)?);
         wash.look(ui, 0.0, 0.0, 1.0, 1)?;
         let bead = Bead::new(ui, &plain(&sheet)?)?;
         let text = drawn(&sheet, nothing)?;
-        text.visual.SetOffset(ui.v3(PAGE))?;
+        text.visual.SetOffset(ui.v3(page_box()))?;
         let over = plain(&sheet)?;
         let fold = drawn(&sheet, nothing)?;
         let below = plain(&root)?;
         let thumbs = [Thumb::new(ui, &below, true)?, Thumb::new(ui, &below, false)?];
-        let (side, head, ask) = (drawn(&root, (SIDE, SIZE.1))?, drawn(&root, (SIZE.0 - SIDE, PAGE.1))?, drawn(&root, nothing)?);
-        head.visual.SetOffset(ui.v3((SIDE, 0.0)))?;
-        let frame = Frame::open(ui, proc, SIZE, glass::ROUND, &root)?;
+        let side_size = if phone() { (size().0, page_box().1) } else { (side(), size().1) };
+        let (side, head, ask) = (drawn(&root, side_size)?, drawn(&root, (size().0 - side_size.0, page_box().1))?, drawn(&root, nothing)?);
+        head.visual.SetOffset(ui.v3((side_size.0, 0.0)))?;
+        let frame = Frame::open(ui, proc, size(), glass::ROUND, &root)?;
         Ok(Self {
             frame, glass, seen: None, page: Page::Look, last: std::array::from_fn(|i| SECTIONS[i].tabs[0].0), title: "", items: vec![], theme: Theme::default(), scroll: 0.0,
             at: None, held: None, sweep: None, unfolded: None, listening: None, trouble: None, sheet, under, text, over, fold, folded: true, live: Live::default(), bead, wash, side, head, thumbs, ask, tall: 0.0, washed: None, asked: false, pet: None, art: None, turned: None,
@@ -561,6 +655,8 @@ impl Settings {
             used: None,
             half: None,
             draft_source: None,
+            drag: None,
+            dragged: false,
         })
     }
 
@@ -578,8 +674,8 @@ impl Settings {
 
     /// Whether the window can be moved by this place, which does nothing else.
     pub fn grips(&self, x: f32, y: f32) -> bool {
-        let taken = inside(CLOSE, (x, y)) || tab_areas(self.page).into_iter().any(|a| inside(a, (x, y)));
-        y < PAGE.1 && !taken && self.delete_modal.is_none()
+        let taken = inside(close_box(), (x, y)) || tab_areas(self.page).into_iter().any(|a| inside(a, (x, y)));
+        y < page_box().1 && !taken && self.delete_modal.is_none()
     }
 
     pub fn front(&self) {
@@ -601,7 +697,7 @@ impl Settings {
     }
 
     pub fn sync_custom_thumbs(&mut self, store: &CustomStore, draft: Option<&CustomTheme>) {
-        let tile = |piece| picture::cut(piece, (TILE.1 - 24.0) / TILE.0, 10.0 / TILE.0);
+        let cut = |piece| picture::cut(piece, (tile().1 - 24.0) / tile().0, 10.0 / tile().0);
         let mut active_keys = std::collections::HashSet::new();
         for t in &store.themes {
             active_keys.insert(t.id.clone());
@@ -614,7 +710,7 @@ impl Settings {
                 self.custom_thumbs.remove(&t.id);
                 if let Some(filename) = wants.as_deref() {
                     if let Some(path) = store.image_path(filename) {
-                        if let Some(sample) = picture::custom_sample(&path, t.spot).map(tile) {
+                        if let Some(sample) = picture::custom_sample(&path, t.spot).map(cut) {
                             self.custom_thumbs.insert(t.id.clone(), (wants, t.spot, sample));
                         }
                     }
@@ -706,13 +802,13 @@ impl Settings {
         if !self.items.iter().any(|i| matches!(i, Item::Things)) {
             self.things = vec![];
         } else if self.things.is_empty() {
-            let wide = (PET.0 * ui.scale).ceil() as u32;
+            let wide = (pet_size().0 * ui.scale).ceil() as u32;
             self.things = Thing::ALL.map(|thing| (still(thing, wide), wide)).into();
         }
         // The preview is as wide as the page.
         let wide = self.items.iter().map(|i| match i {
-            Item::Preview(_) => W,
-            Item::Themes { .. } | Item::CustomRow { .. } => TILE.0,
+            Item::Preview(_) => content_w(),
+            Item::Themes { .. } | Item::CustomRow { .. } => tile().0,
             _ => 0.0,
         });
         let side = (wide.fold(0.0, f32::max) * ui.scale).ceil() as u32;
@@ -720,10 +816,10 @@ impl Settings {
             return;
         }
         self.pictured = side;
-        let tile = |piece| picture::cut(piece, (TILE.1 - 24.0) / TILE.0, 10.0 / TILE.0);
+        let cut = |piece| picture::cut(piece, (tile().1 - 24.0) / tile().0, 10.0 / tile().0);
         let small = self.items.iter().any(|i| matches!(i, Item::Themes { .. }));
-        self.sky = if side > 0 { picture::sky(side).map(tile) } else { None };
-        self.samples = Kit::ALL.map(|kit| if small { picture::sample(kit, side).map(tile) } else { None });
+        self.sky = if side > 0 { picture::sky(side).map(cut) } else { None };
+        self.samples = Kit::ALL.map(|kit| if small { picture::sample(kit, side).map(cut) } else { None });
     }
 
     /// Puts the drawing that belongs to the page into it, or takes it away.
@@ -746,7 +842,7 @@ impl Settings {
         }
         let Some(art) = &self.art else { return Ok(()) };
         let y = self.placed().find_map(|(_, i, r)| if let Item::Guide(s) = i { Some(r.start + drawing(s)) } else { None });
-        art.root.SetOffset(ui.v3((X, y.unwrap_or(0.0))))
+        art.root.SetOffset(ui.v3((content_x(), y.unwrap_or(0.0))))
     }
 
     /// The page is about to turn by itself.
@@ -786,7 +882,7 @@ impl Settings {
 
     fn longest(&self) -> f32 {
         let all: f32 = self.items.iter().map(Item::height).sum();
-        (HEAD_Y + all + PAD - SIZE.1).max(0.0)
+        (head_y() + all + PAD - size().1).max(0.0)
     }
 
     /// Moves the page to where it is scrolled to, in this many milliseconds.
@@ -801,12 +897,12 @@ impl Settings {
 
     /// Where the pointer is on the page, which may be scrolled.
     fn spot(&self) -> Option<(f32, f32)> {
-        self.at.filter(|at| at.0 >= SIDE && at.1 >= PAGE.1).map(|at| (at.0, at.1 + self.scroll))
+        self.at.filter(|at| at.0 >= side() && at.1 >= page_box().1).map(|at| (at.0, at.1 + self.scroll))
     }
 
     /// Items with the space each takes from top to bottom, before any scrolling.
     fn placed(&self) -> impl Iterator<Item = (usize, &Item, Range<f32>)> {
-        let mut y = HEAD_Y;
+        let mut y = head_y();
         self.items.iter().enumerate().map(move |(i, item)| {
             let from = y;
             y += item.height();
@@ -834,6 +930,24 @@ impl Settings {
     }
 
     pub fn moved(&mut self, ui: &Ui, x: f32, y: f32) -> Result<Option<Pick>> {
+        if phone() {
+            if let Some((sx, sy, scroll)) = self.drag {
+                let dx = x - sx;
+                let dy = y - sy;
+                if y < 92.0 && y > 48.0 && dx.abs() > 6.0 {
+                    set_strip(strip() - dx);
+                    self.drag = Some((x, y, scroll));
+                    self.side.redraw(ui, |c| self.draw_side(c))?;
+                    return Ok(None);
+                }
+                if dy.abs() > 8.0 && dy.abs() >= dx.abs() {
+                    self.dragged = true;
+                    self.scroll = (scroll - dy).clamp(0.0, self.longest());
+                    self.go(ui, 0)?;
+                    return Ok(None);
+                }
+            }
+        }
         if let Some((along, marked)) = self.sweep {
             // Only the highlight goes along. Nothing changes until the press ends.
             let down = if matches!(along, Along::Item(_)) { y + self.scroll } else { y };
@@ -877,7 +991,7 @@ impl Settings {
                 self.paint_ask(ui)?;
             }
             if now.2 != was.2 {
-                self.text.redraw_from(ui, PAGE, |c| self.draw_items(ui, c))?;
+                self.text.redraw_from(ui, page_box(), |c| self.draw_items(ui, c))?;
                 self.paint_list(ui)?;
             }
             Ok(())
@@ -886,10 +1000,10 @@ impl Settings {
 
     /// Puts the light on the row below the pointer.
     fn point(&mut self, ui: &Ui) -> Result<()> {
-        let row = self.spot().filter(|at| self.held.is_none() && self.unfolded.is_none() && self.delete_modal.is_none() && (X..X + W).contains(&at.0)).and_then(|at| {
+        let row = self.spot().filter(|at| self.held.is_none() && self.unfolded.is_none() && self.delete_modal.is_none() && (content_x()..content_x() + content_w()).contains(&at.0)).and_then(|at| {
             self.placed().find(|(_, _, r)| r.contains(&at.1)).filter(|(_, i, _)| presses(i)).map(|(_, _, r)| r)
         });
-        let area = row.map(|r| (X + 5.0, r.start + 3.0, W - 10.0, r.end - r.start - 6.0));
+        let area = row.map(|r| (content_x() + 5.0, r.start + 3.0, content_w() - 10.0, r.end - r.start - 6.0));
         if area == self.washed {
             return Ok(());
         }
@@ -909,7 +1023,7 @@ impl Settings {
     fn lit(&self) -> Lit {
         let Some((x, y)) = self.at else { return (None, None, None, false) };
         // The field to search in counts as one more.
-        let section = beside(x, y).or(inside(FIND, (x, y)).then_some(SECTIONS.len()));
+        let section = beside(x, y).or(inside(find_box(), (x, y)).then_some(SECTIONS.len()));
         let tab = tab_areas(self.page).into_iter().position(|a| inside(a, (x, y)));
         let on = self.spot().and_then(|at| {
             self.placed().find(|(_, _, r)| r.contains(&at.1)).and_then(|(n, item, r)| {
@@ -943,10 +1057,17 @@ impl Settings {
         // An open list lies over the rest.
         let on = if let Some(list) = self.open_list() { list.over.map(|n| (usize::MAX, n)) } else { on };
         let modal = self.delete_modal.is_some() && [modal_layout().1, modal_layout().2].iter().any(|a| inside(*a, (x, y)));
-        (section, tab, on, inside(CLOSE, (x, y)) || modal)
+        (section, tab, on, inside(close_box(), (x, y)) || modal)
     }
 
     pub fn up(&mut self, ui: &Ui, x: f32) -> Result<Option<Pick>> {
+        self.drag = None;
+        if self.dragged {
+            self.dragged = false;
+            self.sweep = None;
+            self.held = None;
+            return Ok(None);
+        }
         self.bead.let_go(ui)?;
         if let Some((along, n)) = self.sweep.take() {
             if let Along::Item(i) = along {
@@ -962,12 +1083,14 @@ impl Settings {
     fn slide(&mut self, i: usize, x: f32, done: bool) -> Option<Pick> {
         let Some(Item::Slide { range, at, what, .. }) = self.items.get_mut(i) else { return None };
         // The knob stays within its track.
-        let part = ((x - (X + W - INSET - SLIDER) - PILL.0 / 2.0) / (SLIDER - PILL.0)).clamp(0.0, 1.0);
+        let part = ((x - (content_x() + content_w() - INSET - SLIDER) - PILL.0 / 2.0) / (SLIDER - PILL.0)).clamp(0.0, 1.0);
         *at = range.0 + ((range.1 - range.0) as f32 * part).round() as u32;
         Some(Pick::Slide(*what, *at, done))
     }
 
     pub fn down(&mut self, ui: &Ui, x: f32, y: f32) -> Result<Option<Pick>> {
+        self.drag = Some((x, y, self.scroll));
+        self.dragged = false;
         let (typing, open) = (self.typing, self.unfolded.is_some());
         // In case the last press never ended.
         self.sweep = None;
@@ -998,8 +1121,8 @@ impl Settings {
         // A plugin is a button as a whole, below those on it.
         // The glass that slides to a chosen pet is enough.
         let button = buttons(item, r.start).into_iter().filter(|b| !matches!(b.1, Pick::Pet(_) | Pick::Plugin(..))).map(|b| b.0).find(|a| inside(*a, at));
-        let row = presses(item).then_some((X + 5.0, r.start + 3.0, W - 10.0, r.end - r.start - 6.0));
-        match button.filter(|a| a.2 < W).or(row) {
+        let row = presses(item).then_some((content_x() + 5.0, r.start + 3.0, content_w() - 10.0, r.end - r.start - 6.0));
+        match button.filter(|a| a.2 < content_w()).or(row) {
             Some(area) => self.bead.press_on(ui, area),
             None => Ok(()),
         }
@@ -1053,26 +1176,31 @@ impl Settings {
             }
             return Some(Pick::SetName(target, name));
         }
-        if inside(FIND, (x, y)) {
-            if x > FIND.0 + FIND.2 - 30.0 {
+        if inside(find_box(), (x, y)) {
+            if x > find_box().0 + find_box().2 - 30.0 {
                 self.query.clear();
             }
             self.typing = true;
             return Some(Pick::Search);
         }
-        if x < SIDE {
+        if phone() {
+            if let Some(i) = beside(x, y) {
+                self.sweep = Some((Along::Side, i));
+                return None;
+            }
+        } else if x < side() {
             // Chosen where the press ends, so that it can be dragged along first.
             self.sweep = beside(x, y).map(|i| (Along::Side, i));
             return None;
         }
-        if inside(CLOSE, (x, y)) {
+        if inside(close_box(), (x, y)) {
             return Some(Pick::Close);
         }
         if let Some(i) = tab_areas(self.page).into_iter().position(|a| inside(a, (x, y))) {
             self.sweep = Some((Along::Tabs, i));
             return None;
         }
-        if y < HEAD_Y - 12.0 || !(X..X + W).contains(&x) {
+        if y < head_y() - 12.0 || !(content_x()..content_x() + content_w()).contains(&x) {
             return None;
         }
         let y = page;
@@ -1086,7 +1214,7 @@ impl Settings {
                 }
             }
             let more = theme_tile_area(from, PRESETS.len() + custom.len());
-            if inside((more.0, more.1, more.2, TILE.1), (x, y)) {
+            if inside((more.0, more.1, more.2, tile().1), (x, y)) {
                 return Some(Pick::OpenStudio);
             }
         }
@@ -1100,7 +1228,7 @@ impl Settings {
             item @ (Item::Path(_) | Item::Link { .. } | Item::Plugin(_) | Item::Input { .. } | Item::Guide(_) | Item::StudioBar { .. } | Item::CustomRow { .. } | Item::RenameField { .. } | Item::Pets { .. }) => {
                 buttons(item, from).into_iter().find(|b| inside(b.0, (x, y))).map(|b| b.1)
             }
-            Item::Slide { .. } if x >= X + W - INSET - SLIDER - 12.0 => {
+            Item::Slide { .. } if x >= content_x() + content_w() - INSET - SLIDER - 12.0 => {
                 self.held = Some(i);
                 self.slide(i, x, false)
             }
@@ -1112,9 +1240,9 @@ impl Settings {
                 Some(Pick::Quiet)
             }
             Item::Things => {
-                let (column, row) = (((x - X - INSET) / (PET.0 + 10.0)).floor(), ((y - from - INSET) / (PET.1 + 10.0)).floor());
-                let on = column >= 0.0 && column < PETS as f32 && row >= 0.0;
-                on.then(|| Thing::ALL.get(row as usize * PETS + column as usize)).flatten().map(|t| Pick::Example(*t))
+                let (column, row) = (((x - content_x() - INSET) / (pet_size().0 + 10.0)).floor(), ((y - from - INSET) / (pet_size().1 + 10.0)).floor());
+                let on = column >= 0.0 && column < pets_n() as f32 && row >= 0.0;
+                on.then(|| Thing::ALL.get(row as usize * pets_n() + column as usize)).flatten().map(|t| Pick::Example(*t))
             }
             Item::Key { which, .. } => {
                 self.listening = Some(*which);
@@ -1284,12 +1412,12 @@ impl Settings {
 
     fn paint(&mut self, ui: &Ui) -> Result<()> {
         // No picture can be larger than this.
-        let tall = (HEAD_Y + self.items.iter().map(Item::height).sum::<f32>() + PAD).clamp(SIZE.1, 16000.0 / ui.scale);
+        let tall = (head_y() + self.items.iter().map(Item::height).sum::<f32>() + PAD).clamp(size().1, 16000.0 / ui.scale);
         if tall != self.tall {
-            self.text.resize(ui, (SIZE.0 - PAGE.0, tall - PAGE.1))?;
+            self.text.resize(ui, (size().0 - page_box().0, tall - page_box().1))?;
             self.tall = tall;
         }
-        self.text.redraw_from(ui, PAGE, |c| self.draw_items(ui, c))?;
+        self.text.redraw_from(ui, page_box(), |c| self.draw_items(ui, c))?;
         self.paint_list(ui)?;
         self.side.redraw(ui, |c| self.draw_side(c))?;
         self.paint_head(ui)?;
@@ -1297,8 +1425,10 @@ impl Settings {
     }
 
     fn paint_head(&self, ui: &Ui) -> Result<()> {
-        self.head.redraw_from(ui, (SIDE, 0.0), |c| {
-            c.text.draw(c.dc, self.title, style(22.0, 700.0, Align::Left), (X, 18.0, W, 30.0), &c.white(1.0)?)?;
+        self.head.redraw_from(ui, (side(), 0.0), |c| {
+            if !phone() {
+                c.text.draw(c.dc, self.title, style(22.0, 700.0, Align::Left), (content_x(), 18.0, content_w(), 30.0), &c.white(1.0)?)?;
+            }
             self.draw_tabs(c)?;
             self.draw_close(c)
         })
@@ -1307,7 +1437,7 @@ impl Settings {
     fn paint_ask(&mut self, ui: &Ui) -> Result<()> {
         if self.delete_modal.is_some() || self.asked {
             self.asked = self.delete_modal.is_some();
-            self.ask.resize(ui, if self.asked { SIZE } else { (1.0, 1.0) })?;
+            self.ask.resize(ui, if self.asked { size() } else { (1.0, 1.0) })?;
             self.ask.redraw(ui, |c| if self.delete_modal.is_some() { self.draw_delete_modal(c) } else { Ok(()) })?;
         }
         Ok(())
@@ -1329,7 +1459,8 @@ impl Settings {
     /// on the page are counted before any scrolling.
     fn choices(&self, along: Along) -> Vec<(Area, Pick)> {
         match along {
-            Along::Side => self.last.iter().enumerate().map(|(i, page)| ((0.0, SIDE_Y + i as f32 * TAB, SIDE, TAB), Pick::Page(*page))).collect(),
+            Along::Side if phone() => section_areas().into_iter().zip(self.last.iter()).map(|(area, page)| (area, Pick::Page(*page))).collect(),
+            Along::Side => self.last.iter().enumerate().map(|(i, page)| ((0.0, side_y() + i as f32 * TAB, side(), TAB), Pick::Page(*page))).collect(),
             Along::Tabs => tab_areas(self.page).into_iter().zip(tabs(self.page)).map(|(a, t)| (a, Pick::Page(t.0))).collect(),
             Along::Item(i) => self.placed().nth(i).map_or_else(Vec::new, |(_, item, r)| tiles(item, r)),
         }
@@ -1362,9 +1493,14 @@ impl Settings {
 
     /// Puts the glass on the chosen section and tab.
     fn mark(&self, ui: &Ui) -> Result<()> {
-        let (side, tab) = self.marked();
-        let at = SIDE_Y + section(side) as f32 * TAB;
-        self.thumbs[0].go(ui, (side != Page::Search).then_some((10.0, at + 3.0, SIDE - 20.0, TAB - 6.0)))?;
+        let (chosen, tab) = self.marked();
+        let at = side_y() + section(chosen) as f32 * TAB;
+        let mark = if phone() {
+            section_areas().get(section(chosen)).copied()
+        } else {
+            (chosen != Page::Search).then_some((10.0, at + 3.0, side() - 20.0, TAB - 6.0))
+        };
+        self.thumbs[0].go(ui, mark.filter(|_| chosen != Page::Search))?;
         let tab = tabs(self.page).iter().position(|t| t.0 == tab).map(|i| within(tab_areas(self.page)[i], 2.0));
         self.thumbs[1].go(ui, tab)
     }
@@ -1383,10 +1519,10 @@ mod tests {
 
     #[test]
     fn the_sidebar_ends_at_the_windows_edge() {
-        let y = SIDE_Y + TAB / 2.0;
-        assert_eq!(beside(SIDE / 2.0, y), Some(0));
+        let y = side_y() + TAB / 2.0;
+        assert_eq!(beside(side() / 2.0, y), Some(0));
         assert_eq!(beside(-1.0, y), None);
-        assert_eq!(beside(SIDE, y), None);
+        assert_eq!(beside(side(), y), None);
     }
 
     #[test]
@@ -1423,12 +1559,12 @@ mod tests {
     #[test]
     fn a_step_fits_without_scrolling() {
         use crate::guide::{shown, Stage};
-        assert!(HEAD_Y + GUIDE + PAD <= SIZE.1);
+        assert!(head_y() + GUIDE + PAD <= size().1);
         for step in Step::CALLS.into_iter().chain(Step::MESSAGES) {
             for gone in [false, true] {
                 let s = shown(step, gone, &Stage::Offer, Some("Something is wrong".into()));
                 for (area, _) in buttons(&Item::Guide(Box::new(s)), 0.0) {
-                    assert!(area.1 + area.3 <= GUIDE && area.0 >= X - 8.0 && area.0 + area.2 <= X + W);
+                    assert!(area.1 + area.3 <= GUIDE && area.0 >= content_x() - 8.0 && area.0 + area.2 <= content_x() + content_w());
                 }
             }
         }
@@ -1456,9 +1592,9 @@ mod tests {
                 .collect();
             let item = Item::Themes { active_preset: None, active_custom: None, custom };
             let total = PRESETS.len() + count + 1;
-            let expected_rows = total.div_ceil(TILES);
+            let expected_rows = total.div_ceil(tile_cols());
             let h = item.height();
-            let min_h = INSET * 2.0 + expected_rows as f32 * TILE.1 + (expected_rows - 1) as f32 * 10.0;
+            let min_h = INSET * 2.0 + expected_rows as f32 * tile().1 + (expected_rows - 1) as f32 * 10.0;
             assert!(h >= min_h, "height {h} too small for {count} custom themes (expected >= {min_h})");
             let custom_btn = theme_tile_area(0.0, total - 1);
             for i in 0..count {
@@ -1475,8 +1611,8 @@ mod tests {
     #[test]
     fn delete_modal_is_centered_with_side_by_side_buttons() {
         let (card, cancel, delete) = modal_layout();
-        assert!(((card.0 + card.2 / 2.0) - SIZE.0 / 2.0).abs() < 0.01);
-        assert!(((card.1 + card.3 / 2.0) - SIZE.1 / 2.0).abs() < 0.01);
+        assert!(((card.0 + card.2 / 2.0) - size().0 / 2.0).abs() < 0.01);
+        assert!(((card.1 + card.3 / 2.0) - size().1 / 2.0).abs() < 0.01);
         assert!((cancel.1 - delete.1).abs() < 0.01);
         assert!(cancel.0 + cancel.2 < delete.0);
         assert!(cancel.0 >= card.0 && delete.0 + delete.2 <= card.0 + card.2);
@@ -1498,7 +1634,7 @@ mod tests {
         // The link comes first, as the switch takes the whole row.
         assert!(picks(&item(Some("c"), Some("https://a"))) == [site, turn]);
         let (link, _) = buttons(&item(Some("c"), Some("https://a")), 0.0).remove(0);
-        assert!(link.0 + link.2 <= X + W - INSET - SWITCH.0);
+        assert!(link.0 + link.2 <= content_x() + content_w() - INSET - SWITCH.0);
     }
 
     #[test]
@@ -1512,14 +1648,14 @@ mod tests {
         let all = buttons(&item(false), 0.0);
         let at = |x: f32, y: f32| all.iter().find(|b| inside(b.0, (x, y))).map(|b| b.1.clone());
         let (open, turn) = (Pick::PluginSettings("p".into()), Pick::Plugin("p".into(), vec!["c".into()]));
-        assert!(at(X + 20.0, 30.0) == Some(open.clone()));
-        assert!(at(X + W - INSET - SWITCH.0 / 2.0, 24.0) == Some(turn));
+        assert!(at(content_x() + 20.0, 30.0) == Some(open.clone()));
+        assert!(at(content_x() + content_w() - INSET - SWITCH.0 / 2.0, 24.0) == Some(turn));
         let (gear, site) = (all[0].0, all[1].0);
         assert!(all[0].1 == open && all[1].1 == Pick::PluginSite("https://a".into()));
-        assert!(site.0 + site.2 <= gear.0 && gear.0 + gear.2 <= X + W - INSET - SWITCH.0 - 8.0);
+        assert!(site.0 + site.2 <= gear.0 && gear.0 + gear.2 <= content_x() + content_w() - INSET - SWITCH.0 - 8.0);
         // On their page only the switch does something.
         let there = buttons(&item(true), 0.0);
-        assert!(there.iter().all(|b| b.1 != open) && !there.iter().any(|b| inside(b.0, (X + 20.0, 30.0))));
+        assert!(there.iter().all(|b| b.1 != open) && !there.iter().any(|b| inside(b.0, (content_x() + 20.0, 30.0))));
     }
 
     #[test]
@@ -1529,7 +1665,7 @@ mod tests {
         };
         assert_eq!([item("", true), item("x", false), item("x", true)].map(|i| buttons(&i, 0.0).len()), [1, 1, 2]);
         let all = buttons(&item("x", true), 0.0);
-        assert!(all[0].0.0 + all[0].0.2 <= all[1].0.0 && all[1].0.0 + all[1].0.2 <= X + W - INSET + 0.1);
+        assert!(all[0].0.0 + all[0].0.2 <= all[1].0.0 && all[1].0.0 + all[1].0.2 <= content_x() + content_w() - INSET + 0.1);
     }
 
     #[test]
@@ -1545,8 +1681,8 @@ mod tests {
             }));
             let all = buttons(&item(act), 0.0);
             assert!(all[0].1 == install && all[1].1 == site);
-            assert!(all[1].0.0 + all[1].0.2 <= all[0].0.0 && all[0].0.0 + all[0].0.2 <= X + W - INSET);
-            assert!(command.is_none() || all[0].0.0 + all[0].0.2 <= X + W - INSET - SWITCH.0);
+            assert!(all[1].0.0 + all[1].0.2 <= all[0].0.0 && all[0].0.0 + all[0].0.2 <= content_x() + content_w() - INSET);
+            assert!(command.is_none() || all[0].0.0 + all[0].0.2 <= content_x() + content_w() - INSET - SWITCH.0);
             let visit = Act::Do { text: "Get it".into(), main: true, pick: site.clone() };
             assert_eq!(buttons(&item(visit), 0.0).iter().filter(|b| b.1 == site).count(), 1);
             // A word alone does nothing.
